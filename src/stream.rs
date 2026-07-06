@@ -442,14 +442,14 @@ fn deserialize_value<'b>(dec: &Dec, buf: &mut BufferQueue<u8>) -> Result<Value, 
 /// Inverse of [`Serialize`], parse through bytes to produce a value.
 ///
 /// [`Serialize`]: Serialize
-trait Deserialize: Sized {
+pub trait Deserialize: Sized {
     /// Deserialize a value from the front of a buffer, returning the new value and popping used
     /// bytes from the buffer or an error.
     fn deserialize(buf: &mut BufferQueue<u8>) -> Result<Self, DeserializeError>;
 }
 
 /// Trait for types which can be serialized for streams.
-trait Serialize {
+pub trait Serialize {
     /// Serialize `self` into big endian bytes.
     fn serialize(&self) -> Vec<u8>;
 }
@@ -601,6 +601,14 @@ impl Serialize for Value {
 }
 
 // "Lists" should be serialized as a 32 bit unsigned length followed by that many elements.
+
+impl Serialize for &str {
+    fn serialize(&self) -> Vec<u8> {
+        let mut buf = (self.len() as u32).serialize();
+        buf.append(&mut self.as_bytes().to_vec());
+        buf
+    }
+}
 
 impl Deserialize for String {
     fn deserialize(buf: &mut BufferQueue<u8>) -> Result<Self, DeserializeError> {
