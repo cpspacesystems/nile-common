@@ -274,6 +274,9 @@ impl<'s> Message<'s> {
 /// assert!(log::Severity::Warning < log::Severity::Error);
 /// assert!(log::Severity::Error < log::Severity::Critical);
 /// ```
+///
+/// [`Ord`]: Ord
+/// [`PartialOrd`]: PartialOrd
 #[repr(u8)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Severity {
