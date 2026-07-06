@@ -11,7 +11,7 @@ pub const fn seconds(nsec: u64) -> f64 {
 
 /// A monotonic clock time, explicitly converted from a C `timespec` for reimplementation in other
 /// languages.
-#[derive(Debug, PartialEq, Eq, PartialOrd, Ord, Clone, Copy)]
+#[derive(Debug, PartialEq, Eq, PartialOrd, Ord, Clone, Copy, Default)]
 pub struct MonoTime(pub(crate) u64);
 
 impl MonoTime {
@@ -34,6 +34,13 @@ impl MonoTime {
         let nsec = ts.tv_nsec as u64 + 1_000_000_000u64 * ts.tv_sec as u64;
 
         Ok(MonoTime(nsec))
+    }
+
+    /// Get this [`MonoTime`] as a quantity of seconds from an arbitrary starting point.
+    ///
+    /// [`MonoTime`]: MonoTime
+    pub fn seconds(&self) -> f64 {
+        seconds(self.0)
     }
 
     /// Gets the absolute difference between the two [`MonoTime`]s in nanoseconds.
