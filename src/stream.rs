@@ -18,6 +18,7 @@
 
 use crate::{
     buffer_queue::BufferQueue,
+    log,
     remap::{Remap, RemapError},
     time::MonoTime,
 };
@@ -26,9 +27,14 @@ use std::{
     error::Error,
     fmt::Display,
     io::{self, Read, Write},
+    sync::{Arc, RwLock},
 };
 
-/// A stream of values and their formats over a byte-readable device or similar.
+/// A stream of values and their formats over a byte-readable device or similar. The [`log::Target`]
+/// implementation for this type is not directly on it and instead on a [`SyncStream`] type alias.
+///
+/// [`log::Target`]: log::Target
+/// [`SyncStream`]: SyncStream
 #[derive(Debug)]
 pub struct Stream<T> {
     dec_map: DecMap,
@@ -36,14 +42,19 @@ pub struct Stream<T> {
     stream: T,
 }
 
+/// [`Stream`] wrapped in sync structures.
+///
+/// [`Stream`]: Stream
+pub type SyncStream<T> = Arc<RwLock<Stream<T>>>;
+
 /// Data capture and deserialized over a [`Stream`] after being processed by the [`Stream`] iteself.
 ///
 /// [`Stream`]: Stream
 #[derive(Debug, Clone)]
-pub enum StreamEvent {
+pub enum StreamEvent<'m> {
     ValueDeclared(String, DecHandle),
     ValueUpdated(ValueUpdate),
-    MessageLogged,
+    MessageLogged(log::Message<'m>),
 }
 
 impl<T> Stream<T> {
@@ -82,7 +93,7 @@ where
     /// [`StreamEvent`]: StreamEvent
     /// [`None`]: Option::None
     /// [`Err`]: Result::Err
-    pub fn next_event(&mut self) -> Result<Option<StreamEvent>, DeserializeError> {
+    pub fn next_event(&mut self) -> Result<Option<StreamEvent<'_>>, DeserializeError> {
         self.recv().map_err(|e| DeserializeError::IOError(e))?;
 
         match deserialize_stream_object(&self.dec_map, &mut self.buffer) {
@@ -108,7 +119,9 @@ where
                         Ok(Some(StreamEvent::ValueUpdated(value_update)))
                     }
 
-                    StreamObject::LogMessage => todo!(),
+                    StreamObject::LogMessage(message) => {
+                        Ok(Some(StreamEvent::MessageLogged(message)))
+                    }
                 }
             }
         }
@@ -177,6 +190,20 @@ where
     }
 }
 
+impl<W> log::Target for SyncStream<W>
+where
+    W: Write + Sync + Send,
+{
+    fn log(&self, msg: &log::Message) -> io::Result<()> {
+        let stream_object = StreamObject::LogMessage(msg.to_owned());
+        let buf = stream_object.serialize();
+        let mut wr_lock = self.write().map_err(|e| io::Error::other(e.to_string()))?;
+        wr_lock.stream.write_all(&buf)?;
+        wr_lock.stream.flush()?;
+        Ok(())
+    }
+}
+
 /// A mapping for [`Declaration`]s, split into parts (name and [`Dec`]) and labeled with
 /// [`DecHandle`]s for access.
 ///
@@ -219,10 +246,10 @@ impl DecMap {
 /// The highest level object over a stream, all things sent over a stream can be represented as a
 /// variant of this type.
 #[derive(Debug, Clone)]
-enum StreamObject {
+enum StreamObject<'m> {
     Declaration(Declaration),
     ValueUpdate(ValueUpdate),
-    LogMessage,
+    LogMessage(log::Message<'m>),
 }
 
 /// Tag for determining variant of a [`StreamObject`].
@@ -367,7 +394,7 @@ pub enum Value {
 fn deserialize_stream_object(
     decs: &DecMap,
     buf: &mut BufferQueue<u8>,
-) -> Result<StreamObject, DeserializeError> {
+) -> Result<StreamObject<'static>, DeserializeError> {
     let clipping = buf.look(1).ok_or(DeserializeError::UnexpectedEnd)?;
     let first = clipping.first().ok_or(DeserializeError::UnexpectedEnd)?;
 
@@ -380,7 +407,11 @@ fn deserialize_stream_object(
             deserialize_value_update(decs, buf).map(|vu| StreamObject::ValueUpdate(vu))
         }
 
-        Ok(StreamObjectTag::LogMessage) => Ok(StreamObject::LogMessage),
+        Ok(StreamObjectTag::LogMessage) => {
+            let message = log::Message::deserialize(buf)?;
+            Ok(StreamObject::LogMessage(message))
+        }
+
         Err(_) => Err(DeserializeError::Malformed),
     }
 }
@@ -454,7 +485,7 @@ pub trait Serialize {
     fn serialize(&self) -> Vec<u8>;
 }
 
-impl Serialize for StreamObject {
+impl<'m> Serialize for StreamObject<'m> {
     fn serialize(&self) -> Vec<u8> {
         match self {
             StreamObject::Declaration(declaration) => {
@@ -469,7 +500,11 @@ impl Serialize for StreamObject {
                 buf
             }
 
-            StreamObject::LogMessage => todo!(),
+            StreamObject::LogMessage(message) => {
+                let mut buf = vec![StreamObjectTag::LogMessage as u8];
+                buf.append(&mut message.serialize());
+                buf
+            }
         }
     }
 }
@@ -751,7 +786,12 @@ impl Error for DeserializeError {}
 
 #[cfg(test)]
 mod tests {
-    use crate::stream::{self, Stream};
+    use std::sync::{Arc, RwLock};
+
+    use crate::{
+        log::{self, Target},
+        stream::{self, Stream, StreamEvent},
+    };
 
     #[test]
     fn value_reproduction() {
@@ -783,6 +823,24 @@ mod tests {
             }
         } else {
             panic!("First event did not match")
+        }
+    }
+
+    #[test]
+    fn log_target() {
+        let stream: Vec<u8> = Vec::new();
+        let tx = Arc::new(RwLock::new(Stream::new(stream)));
+        let message = log::Message::stamp_now(log::Severity::Info, "STREAM", "Hello! uwu").unwrap();
+
+        tx.log(&message).unwrap();
+
+        let write = tx.write().unwrap();
+        let mut rx = Stream::new(write.stream.as_slice());
+
+        if let Some(StreamEvent::MessageLogged(recreated)) = rx.next_event().unwrap() {
+            assert_eq!(message, recreated);
+        } else {
+            panic!("Did not match log message")
         }
     }
 }
