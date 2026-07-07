@@ -99,7 +99,7 @@ where
         };
 
         let line = format!(
-            "{:>16.6}  {} {:<6} {}\n",
+            "{:>16.6} {} {:<6} {}\n",
             msg.timestamp.seconds(),
             severity_note,
             msg.tag,
@@ -133,11 +133,11 @@ impl Target for TerminalTarget {
             Severity::Info => "\x1b[34m[INF]\x1b[0m",
             Severity::Warning => "\x1b[33m[WRN]\x1b[0m",
             Severity::Error => "\x1b[31m[ERR]\x1b[0m",
-            Severity::Critical => "\x1b[31;1m[CRT]\x1b[0m",
+            Severity::Critical => "\x1b[31;7m[CRT]\x1b[0m",
         };
 
         let line = format!(
-            "\x1b[2m{:>16.6}\x1b[0m  {} \x1b[2;3m{:<6}\x1b[0m {}\n",
+            "\x1b[2m{:>16.6}\x1b[0m {} \x1b[2;3m{:<6}\x1b[0m {}\n",
             msg.timestamp.seconds(),
             severity_note,
             msg.tag,
