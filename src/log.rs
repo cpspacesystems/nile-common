@@ -344,7 +344,7 @@ impl<'s> Serialize for Message<'s> {
     }
 }
 
-impl<'s> Deserialize for Message<'s> {
+impl Deserialize for Message<'static> {
     fn deserialize(
         buf: &mut crate::buffer_queue::BufferQueue<u8>,
     ) -> Result<Self, crate::stream::DeserializeError> {
