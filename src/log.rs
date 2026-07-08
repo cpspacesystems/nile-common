@@ -6,7 +6,7 @@
 //! [`Deserialize`]: Deserialize
 
 use crate::{
-    stream::{Deserialize, DeserializeError, Serialize},
+    serial::{Deserialize, SerialError, Serialize},
     time::MonoTime,
 };
 use std::{
@@ -345,17 +345,14 @@ impl<'s> Serialize for Message<'s> {
 }
 
 impl Deserialize for Message<'static> {
-    fn deserialize(
-        buf: &mut crate::buffer_queue::BufferQueue<u8>,
-    ) -> Result<Self, crate::stream::DeserializeError> {
+    fn deserialize(buf: &mut crate::buffer_queue::BufferQueue<u8>) -> Result<Self, SerialError> {
         let timestamp = MonoTime::deserialize(buf)?;
         let severity_byte = buf
             .look(1)
             .and_then(|v| v.first().map(|b| *b))
-            .ok_or(DeserializeError::UnexpectedEnd)?;
+            .ok_or(SerialError::UnexpectedEnd)?;
 
-        let severity =
-            Severity::try_from(severity_byte).map_err(|_| DeserializeError::Malformed)?;
+        let severity = Severity::try_from(severity_byte).map_err(|_| SerialError::Malformed)?;
 
         let tag = String::deserialize(buf)?;
         let message = String::deserialize(buf)?;
@@ -374,7 +371,7 @@ mod tests {
     use crate::{
         buffer_queue::BufferQueue,
         log::{self, Target},
-        stream::{Deserialize, Serialize},
+        serial::{Deserialize, Serialize},
     };
     use std::{
         io::{self, Write},

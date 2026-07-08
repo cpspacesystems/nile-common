@@ -1,0 +1,235 @@
+//! Serialization, largely in service of streams. This module does not define any realy kinda of
+//! format, just the way basic types/objects should be serialized in isolation.
+
+use crate::buffer_queue::BufferQueue;
+use std::{collections::HashMap, error::Error, fmt::Display, hash::Hash};
+
+/// Inverse of [`Serialize`], parse through bytes to produce a value.
+///
+/// [`Serialize`]: Serialize
+pub trait Deserialize: Sized {
+    /// Deserialize a value from the front of a buffer, returning the new value and popping used
+    /// bytes from the buffer or an error.
+    fn deserialize(buf: &mut BufferQueue<u8>) -> Result<Self, SerialError>;
+}
+
+/// Trait for types which can be serialized for streams.
+pub trait Serialize {
+    /// Serialize `self` into big endian bytes.
+    fn serialize(&self) -> Vec<u8>;
+}
+
+#[derive(Debug, Clone, Copy)]
+pub enum SerialError {
+    UnexpectedEnd,
+    Malformed,
+}
+
+impl Display for SerialError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            SerialError::UnexpectedEnd => write!(f, "Unexpected end to buffer"),
+            SerialError::Malformed => write!(f, "Malformed buffer data"),
+        }
+    }
+}
+
+impl Error for SerialError {}
+
+// Sets are just lists here, maps are list of tuples for serial purposes
+
+impl<K, V> Serialize for HashMap<K, V>
+where
+    K: Serialize,
+    V: Serialize,
+{
+    fn serialize(&self) -> Vec<u8> {
+        let mut buf = (self.len() as u32).serialize();
+
+        for pair in self.into_iter() {
+            buf.append(&mut pair.serialize());
+        }
+
+        buf
+    }
+}
+
+impl<K, V> Deserialize for HashMap<K, V>
+where
+    K: Deserialize + Eq + Hash,
+    V: Deserialize,
+{
+    fn deserialize(buf: &mut BufferQueue<u8>) -> Result<Self, SerialError> {
+        let len = u32::deserialize(buf)?;
+        let mut map = HashMap::new();
+
+        for _ in 0..len {
+            let (key, value) = <(K, V)>::deserialize(buf)?;
+            map.insert(key, value);
+        }
+
+        Ok(map)
+    }
+}
+
+// Record like types can just be concatinated
+
+impl<T, U> Serialize for (T, U)
+where
+    T: Serialize,
+    U: Serialize,
+{
+    fn serialize(&self) -> Vec<u8> {
+        let mut buf = self.0.serialize();
+        buf.append(&mut self.1.serialize());
+        buf
+    }
+}
+
+impl<T, U> Deserialize for (T, U)
+where
+    T: Deserialize,
+    U: Deserialize,
+{
+    fn deserialize(buf: &mut BufferQueue<u8>) -> Result<Self, SerialError> {
+        let a = T::deserialize(buf)?;
+        let b = U::deserialize(buf)?;
+        Ok((a, b))
+    }
+}
+
+// "Lists" should be serialized as a 32 bit unsigned length followed by that many elements.
+
+impl<T> Serialize for &[T]
+where
+    T: Serialize,
+{
+    fn serialize(&self) -> Vec<u8> {
+        let mut buf = (self.len() as u32).serialize();
+
+        for i in self.into_iter() {
+            buf.append(&mut i.serialize());
+        }
+
+        buf
+    }
+}
+
+impl Serialize for &str {
+    fn serialize(&self) -> Vec<u8> {
+        let mut buf = (self.len() as u32).serialize();
+        buf.append(&mut self.as_bytes().to_vec());
+        buf
+    }
+}
+
+impl<T> Serialize for Vec<T>
+where
+    T: Serialize,
+{
+    fn serialize(&self) -> Vec<u8> {
+        let mut buf = (self.len() as u32).serialize();
+
+        for i in self {
+            buf.append(&mut i.serialize());
+        }
+
+        buf
+    }
+}
+
+impl<T> Deserialize for Vec<T>
+where
+    T: Deserialize,
+{
+    fn deserialize(buf: &mut BufferQueue<u8>) -> Result<Self, SerialError> {
+        let len = u32::deserialize(buf)?;
+        let mut v = Vec::with_capacity(len as _);
+
+        for _ in 0..len {
+            let i = T::deserialize(buf)?;
+            v.push(i);
+        }
+
+        Ok(v)
+    }
+}
+
+impl Deserialize for String {
+    fn deserialize(buf: &mut BufferQueue<u8>) -> Result<Self, SerialError> {
+        let len = u32::deserialize(buf)?;
+        let utf8_bytes = buf.look(len as _).ok_or(SerialError::UnexpectedEnd)?;
+        Ok(String::from_utf8_lossy_owned(utf8_bytes))
+    }
+}
+
+impl Serialize for String {
+    fn serialize(&self) -> Vec<u8> {
+        let mut buf = (self.len() as u32).serialize();
+        buf.append(&mut self.to_owned().into_bytes());
+        buf
+    }
+}
+
+// Primitives
+
+impl<T> Serialize for &T
+where
+    T: Serialize,
+{
+    fn serialize(&self) -> Vec<u8> {
+        (*self).serialize()
+    }
+}
+
+macro_rules! impl_deserialize_primitive {
+    ($prim:ty) => {
+        impl Deserialize for $prim {
+            fn deserialize(buf: &mut BufferQueue<u8>) -> Result<Self, SerialError> {
+                if buf.len() < std::mem::size_of::<$prim>() {
+                    return Err(SerialError::UnexpectedEnd);
+                }
+
+                let subslice = buf
+                    .look(std::mem::size_of::<$prim>())
+                    .ok_or(SerialError::UnexpectedEnd)?;
+
+                let val = <$prim>::from_be_bytes(*subslice.as_array().unwrap());
+
+                Ok(val)
+            }
+        }
+    };
+}
+
+macro_rules! impl_serialize_primitive {
+    ($prim:ty) => {
+        impl Serialize for $prim {
+            fn serialize(&self) -> Vec<u8> {
+                self.to_be_bytes().to_vec()
+            }
+        }
+    };
+}
+
+impl_deserialize_primitive!(f32);
+impl_deserialize_primitive!(f64);
+
+impl_deserialize_primitive!(u16);
+impl_deserialize_primitive!(u32);
+impl_deserialize_primitive!(u64);
+
+impl_deserialize_primitive!(i16);
+impl_deserialize_primitive!(i32);
+impl_deserialize_primitive!(i64);
+
+impl_serialize_primitive!(f32);
+impl_serialize_primitive!(f64);
+
+impl_serialize_primitive!(u16);
+impl_serialize_primitive!(u32);
+impl_serialize_primitive!(u64);
+
+impl_serialize_primitive!(i16);
+impl_serialize_primitive!(i32);
+impl_serialize_primitive!(i64);

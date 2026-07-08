@@ -1,5 +1,6 @@
 //! NILE standard timekeeping and timestamping.
 
+use crate::{buffer_queue::BufferQueue, serial};
 use libc::CLOCK_MONOTONIC;
 use std::io;
 
@@ -57,5 +58,17 @@ impl MonoTime {
     #[inline]
     pub fn since(&self) -> io::Result<u64> {
         Ok(MonoTime::now()?.delta(self))
+    }
+}
+
+impl serial::Deserialize for MonoTime {
+    fn deserialize(buf: &mut BufferQueue<u8>) -> Result<Self, serial::SerialError> {
+        Ok(MonoTime(u64::deserialize(buf)?))
+    }
+}
+
+impl serial::Serialize for MonoTime {
+    fn serialize(&self) -> Vec<u8> {
+        self.0.serialize()
     }
 }

@@ -6,8 +6,8 @@
 //!
 //! Stream Object Tag:
 //!  - Declaration
-//!     - [`DecTag`]
 //!     - Name
+//!     - [`DecTag`]
 //!     - Optional extra data based on format
 //!  - Value Update
 //!     - TimeStamp ([`MonoTime`])
@@ -20,6 +20,7 @@ use crate::{
     buffer_queue::BufferQueue,
     log,
     remap::{Remap, RemapError},
+    serial::{Deserialize, SerialError, Serialize},
     time::MonoTime,
 };
 use std::{
@@ -52,8 +53,18 @@ pub type SyncStream<T> = Arc<RwLock<Stream<T>>>;
 /// [`Stream`]: Stream
 #[derive(Debug, Clone)]
 pub enum StreamEvent<'m> {
+    /// A new value has been declared, it is not populated yet but its format is attainable via the
+    /// [`DecHandle`] and its name is given here.
+    ///
+    /// [`DecHandle`]: DecHandle
     ValueDeclared(String, DecHandle),
+
+    /// A [`Value`] has been updated.
+    ///
+    /// [`Value`]: Value
     ValueUpdated(ValueUpdate),
+
+    /// A log message has been sent here.
     MessageLogged(log::Message<'m>),
 }
 
@@ -93,13 +104,13 @@ where
     /// [`StreamEvent`]: StreamEvent
     /// [`None`]: Option::None
     /// [`Err`]: Result::Err
-    pub fn next_event(&mut self) -> Result<Option<StreamEvent<'_>>, DeserializeError> {
-        self.recv().map_err(|e| DeserializeError::IOError(e))?;
+    pub fn next_event(&mut self) -> Result<Option<StreamEvent<'_>>, StreamError> {
+        self.recv().map_err(|e| StreamError::IOError(e))?;
 
         match deserialize_stream_object(&self.dec_map, &mut self.buffer) {
             // Handle the singular "mundane" error and turn it into a non-error return value,
             // rolling back the buffer so that the next event will be parsed from the same position
-            Err(DeserializeError::UnexpectedEnd) => {
+            Err(StreamError::UnexpectedEnd) => {
                 self.buffer.undo();
                 Ok(None)
             }
@@ -156,7 +167,7 @@ where
     /// [`DecHandle`]: DecHandle
     /// [`Value`]: Value
     /// [`Stream`]: Stream
-    pub fn declare(&mut self, name: String, format: Dec) -> Result<DecHandle, DeserializeError> {
+    pub fn declare(&mut self, name: String, format: Dec) -> Result<DecHandle, StreamError> {
         let declaration = Declaration { name, dec: format };
         let dec_handle = self.dec_map.add(declaration.clone())?;
         let object = StreamObject::Declaration(declaration);
@@ -175,7 +186,7 @@ where
     /// [`DecHandle`]: DecHandle
     /// [`Value`]: Value
     /// [`Stream::update`]: Stream::update
-    pub fn update(&mut self, dec_handle: DecHandle, value: Value) -> Result<(), DeserializeError> {
+    pub fn update(&mut self, dec_handle: DecHandle, value: Value) -> Result<(), StreamError> {
         let value_update = StreamObject::ValueUpdate(ValueUpdate {
             timestamp: MonoTime::now()?,
             dec_handle,
@@ -256,6 +267,7 @@ enum StreamObject<'m> {
 ///
 /// [`StreamObject`]: StreamObject
 #[repr(u8)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 enum StreamObjectTag {
     Declaration = b'D',
     ValueUpdate = b'V',
@@ -310,6 +322,7 @@ pub enum Dec {
 ///
 /// [`Dec`]: Dec
 #[repr(u8)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 enum DecTag {
     F32 = b'f',
     F64 = b'd',
@@ -394,13 +407,14 @@ pub enum Value {
 fn deserialize_stream_object(
     decs: &DecMap,
     buf: &mut BufferQueue<u8>,
-) -> Result<StreamObject<'static>, DeserializeError> {
-    let clipping = buf.look(1).ok_or(DeserializeError::UnexpectedEnd)?;
-    let first = clipping.first().ok_or(DeserializeError::UnexpectedEnd)?;
+) -> Result<StreamObject<'static>, StreamError> {
+    let clipping = buf.look(1).ok_or(StreamError::UnexpectedEnd)?;
+    let first = clipping.first().ok_or(StreamError::UnexpectedEnd)?;
 
     match StreamObjectTag::try_from(*first) {
         Ok(StreamObjectTag::Declaration) => {
-            Declaration::deserialize(buf).map(|d| StreamObject::Declaration(d))
+            let object = Declaration::deserialize(buf).map(|d| StreamObject::Declaration(d))?;
+            Ok(object)
         }
 
         Ok(StreamObjectTag::ValueUpdate) => {
@@ -412,7 +426,7 @@ fn deserialize_stream_object(
             Ok(StreamObject::LogMessage(message))
         }
 
-        Err(_) => Err(DeserializeError::Malformed),
+        Err(_) => Err(StreamError::Malformed),
     }
 }
 
@@ -426,13 +440,13 @@ fn deserialize_stream_object(
 fn deserialize_value_update(
     decs: &DecMap,
     buf: &mut BufferQueue<u8>,
-) -> Result<ValueUpdate, DeserializeError> {
+) -> Result<ValueUpdate, StreamError> {
     let timestamp = MonoTime::deserialize(buf)?;
     let dec_handle = DecHandle::deserialize(buf)?;
 
     let dec = decs
         .get(dec_handle)
-        .ok_or(DeserializeError::UndeclaredFormat(dec_handle))?;
+        .ok_or(StreamError::UndeclaredFormat(dec_handle))?;
 
     Ok(ValueUpdate {
         timestamp,
@@ -445,7 +459,7 @@ fn deserialize_value_update(
 ///
 /// [`Value`]: Value
 /// [`BufferQueue`]: BufferQueue
-fn deserialize_value<'b>(dec: &Dec, buf: &mut BufferQueue<u8>) -> Result<Value, DeserializeError> {
+fn deserialize_value<'b>(dec: &Dec, buf: &mut BufferQueue<u8>) -> Result<Value, StreamError> {
     match dec {
         Dec::F32 => Ok(Value::F32(f32::deserialize(buf)?)),
         Dec::F64 => Ok(Value::F64(f64::deserialize(buf)?)),
@@ -464,25 +478,10 @@ fn deserialize_value<'b>(dec: &Dec, buf: &mut BufferQueue<u8>) -> Result<Value, 
             if hash_map.contains_key(&i) {
                 Ok(Value::Enumeration(i))
             } else {
-                Err(DeserializeError::UndeclaredVariant(i))
+                Err(StreamError::UndeclaredVariant(i))
             }
         }
     }
-}
-
-/// Inverse of [`Serialize`], parse through bytes to produce a value.
-///
-/// [`Serialize`]: Serialize
-pub trait Deserialize: Sized {
-    /// Deserialize a value from the front of a buffer, returning the new value and popping used
-    /// bytes from the buffer or an error.
-    fn deserialize(buf: &mut BufferQueue<u8>) -> Result<Self, DeserializeError>;
-}
-
-/// Trait for types which can be serialized for streams.
-pub trait Serialize {
-    /// Serialize `self` into big endian bytes.
-    fn serialize(&self) -> Vec<u8>;
 }
 
 impl<'m> Serialize for StreamObject<'m> {
@@ -520,7 +519,12 @@ impl Serialize for Declaration {
             Dec::U16 => vec![DecTag::U16 as u8],
             Dec::U32 => vec![DecTag::U32 as u8],
             Dec::U64 => vec![DecTag::U64 as u8],
-            Dec::Enumeration(hash_map) => todo!(),
+
+            Dec::Enumeration(hash_map) => {
+                let mut buf = vec![DecTag::Enumeration as u8];
+                buf.append(&mut hash_map.serialize());
+                buf
+            }
         };
 
         buf.append(&mut self.name.serialize());
@@ -529,57 +533,58 @@ impl Serialize for Declaration {
 }
 
 impl Deserialize for Declaration {
-    fn deserialize(buf: &mut BufferQueue<u8>) -> Result<Self, DeserializeError> {
-        let clipping = buf.look(1).ok_or(DeserializeError::UnexpectedEnd)?;
-        let first = clipping.first().ok_or(DeserializeError::UnexpectedEnd)?;
+    fn deserialize(buf: &mut BufferQueue<u8>) -> Result<Self, SerialError> {
+        let clipping = buf.look(1).ok_or(SerialError::UnexpectedEnd)?;
+        let first = clipping.first().ok_or(SerialError::UnexpectedEnd)?;
+        let name = String::deserialize(buf)?;
 
         Ok(match DecTag::try_from(*first) {
             Ok(DecTag::F32) => Declaration {
-                name: String::deserialize(buf)?,
+                name,
                 dec: Dec::F32,
             },
 
             Ok(DecTag::F64) => Declaration {
-                name: String::deserialize(buf)?,
+                name,
                 dec: Dec::F64,
             },
 
             Ok(DecTag::I16) => Declaration {
-                name: String::deserialize(buf)?,
+                name,
                 dec: Dec::I16,
             },
 
             Ok(DecTag::I32) => Declaration {
-                name: String::deserialize(buf)?,
+                name,
                 dec: Dec::I32,
             },
 
             Ok(DecTag::I64) => Declaration {
-                name: String::deserialize(buf)?,
+                name,
                 dec: Dec::I64,
             },
 
             Ok(DecTag::U16) => Declaration {
-                name: String::deserialize(buf)?,
+                name,
                 dec: Dec::U16,
             },
 
             Ok(DecTag::U32) => Declaration {
-                name: String::deserialize(buf)?,
+                name,
                 dec: Dec::U32,
             },
 
             Ok(DecTag::U64) => Declaration {
-                name: String::deserialize(buf)?,
+                name,
                 dec: Dec::U64,
             },
 
             Ok(DecTag::Enumeration) => Declaration {
-                name: String::deserialize(buf)?,
-                dec: unimplemented!(),
+                name,
+                dec: Dec::Enumeration(HashMap::deserialize(buf)?),
             },
 
-            Err(_) => return Err(DeserializeError::Malformed),
+            Err(_) => return Err(SerialError::Malformed),
         })
     }
 }
@@ -595,20 +600,8 @@ impl Serialize for ValueUpdate {
     }
 }
 
-impl Deserialize for MonoTime {
-    fn deserialize(buf: &mut BufferQueue<u8>) -> Result<Self, DeserializeError> {
-        Ok(MonoTime(u64::deserialize(buf)?))
-    }
-}
-
-impl Serialize for MonoTime {
-    fn serialize(&self) -> Vec<u8> {
-        self.0.serialize()
-    }
-}
-
 impl Deserialize for DecHandle {
-    fn deserialize(buf: &mut BufferQueue<u8>) -> Result<Self, DeserializeError> {
+    fn deserialize(buf: &mut BufferQueue<u8>) -> Result<Self, SerialError> {
         Ok(DecHandle(u32::deserialize(buf)?))
     }
 }
@@ -635,93 +628,12 @@ impl Serialize for Value {
     }
 }
 
-// "Lists" should be serialized as a 32 bit unsigned length followed by that many elements.
-
-impl Serialize for &str {
-    fn serialize(&self) -> Vec<u8> {
-        let mut buf = (self.len() as u32).serialize();
-        buf.append(&mut self.as_bytes().to_vec());
-        buf
-    }
-}
-
-impl Deserialize for String {
-    fn deserialize(buf: &mut BufferQueue<u8>) -> Result<Self, DeserializeError> {
-        let len_bytes = buf
-            .look(size_of::<u32>())
-            .ok_or(DeserializeError::UnexpectedEnd)?;
-        let len = u32::from_be_bytes(*len_bytes.as_array().unwrap());
-        let utf8_bytes = buf.look(len as _).ok_or(DeserializeError::UnexpectedEnd)?;
-        Ok(String::from_utf8_lossy_owned(utf8_bytes))
-    }
-}
-
-impl Serialize for String {
-    fn serialize(&self) -> Vec<u8> {
-        let mut buf = (self.len() as u32).serialize();
-        buf.append(&mut self.to_owned().into_bytes());
-        buf
-    }
-}
-
-macro_rules! impl_deserialize_primitive {
-    ($prim:ty) => {
-        impl Deserialize for $prim {
-            fn deserialize(buf: &mut BufferQueue<u8>) -> Result<Self, DeserializeError> {
-                if buf.len() < std::mem::size_of::<$prim>() {
-                    return Err(DeserializeError::UnexpectedEnd);
-                }
-
-                let subslice = buf
-                    .look(std::mem::size_of::<$prim>())
-                    .ok_or(DeserializeError::UnexpectedEnd)?;
-
-                let val = <$prim>::from_be_bytes(*subslice.as_array().unwrap());
-
-                Ok(val)
-            }
-        }
-    };
-}
-
-macro_rules! impl_serialize_primitive {
-    ($prim:ty) => {
-        impl Serialize for $prim {
-            fn serialize(&self) -> Vec<u8> {
-                self.to_be_bytes().to_vec()
-            }
-        }
-    };
-}
-
-impl_deserialize_primitive!(f32);
-impl_deserialize_primitive!(f64);
-
-impl_deserialize_primitive!(u16);
-impl_deserialize_primitive!(u32);
-impl_deserialize_primitive!(u64);
-
-impl_deserialize_primitive!(i16);
-impl_deserialize_primitive!(i32);
-impl_deserialize_primitive!(i64);
-
-impl_serialize_primitive!(f32);
-impl_serialize_primitive!(f64);
-
-impl_serialize_primitive!(u16);
-impl_serialize_primitive!(u32);
-impl_serialize_primitive!(u64);
-
-impl_serialize_primitive!(i16);
-impl_serialize_primitive!(i32);
-impl_serialize_primitive!(i64);
-
 /// Errors which may occur while deserializing [`StreamObject`]s. These are largely mundane and/or
 /// non-critical errors, and should be handled rather gracefully.
 ///
 /// [`StreamObject`]: StreamObject
 #[derive(Debug)]
-pub enum DeserializeError {
+pub enum StreamError {
     /// Bad data. This will poison all further data so the interaction should be restarted at this
     /// point.
     Malformed,
@@ -742,47 +654,56 @@ pub enum DeserializeError {
     IOError(io::Error),
 }
 
-impl Display for DeserializeError {
+impl Display for StreamError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            DeserializeError::Malformed => write!(f, "Malformed buffer in deserialization"),
+            StreamError::Malformed => write!(f, "Malformed buffer in deserialization"),
 
-            DeserializeError::UndeclaredVariant(i) => {
+            StreamError::UndeclaredVariant(i) => {
                 write!(
                     f,
                     "Variant (index {i}) was well-formed but not previously declared"
                 )
             }
 
-            DeserializeError::UndeclaredFormat(handle) => {
+            StreamError::UndeclaredFormat(handle) => {
                 write!(f, "Got an undeclared dec handle ({:?})", handle)
             }
 
-            DeserializeError::UnexpectedEnd => write!(
+            StreamError::UnexpectedEnd => write!(
                 f,
                 "Buffer came to an unexpected end while data was still needed"
             ),
 
-            DeserializeError::RemapError(remap_error) => write!(f, "Remap Error: {remap_error}"),
+            StreamError::RemapError(remap_error) => write!(f, "Remap Error: {remap_error}"),
 
-            DeserializeError::IOError(io_err) => write!(f, "I/O Error: {io_err}"),
+            StreamError::IOError(io_err) => write!(f, "I/O Error: {io_err}"),
         }
     }
 }
 
-impl From<io::Error> for DeserializeError {
+impl From<io::Error> for StreamError {
     fn from(value: io::Error) -> Self {
-        DeserializeError::IOError(value)
+        StreamError::IOError(value)
     }
 }
 
-impl From<RemapError> for DeserializeError {
+impl From<RemapError> for StreamError {
     fn from(value: RemapError) -> Self {
-        DeserializeError::RemapError(value)
+        StreamError::RemapError(value)
     }
 }
 
-impl Error for DeserializeError {}
+impl From<SerialError> for StreamError {
+    fn from(value: SerialError) -> Self {
+        match value {
+            SerialError::UnexpectedEnd => StreamError::UnexpectedEnd,
+            SerialError::Malformed => StreamError::Malformed,
+        }
+    }
+}
+
+impl Error for StreamError {}
 
 #[cfg(test)]
 mod tests {
