@@ -20,7 +20,7 @@ use crate::{
     buffer_queue::BufferQueue,
     log,
     remap::{Remap, RemapError},
-    serial::{Deserialize, SerialError, Serialize},
+    stream::serial::{Deserialize, SerialError, Serialize},
     time::MonoTime,
 };
 use std::{
@@ -711,7 +711,7 @@ mod tests {
 
     use crate::{
         log::{self, Target},
-        stream::{self, Stream, StreamEvent},
+        stream::raw::{self, Stream, StreamEvent},
     };
 
     #[test]
@@ -719,22 +719,19 @@ mod tests {
         let stream: Vec<u8> = Vec::new();
         let mut tx = Stream::new(stream);
 
-        let dec_handle = tx
-            .declare("My Float".to_string(), stream::Dec::F32)
-            .unwrap();
+        let dec_handle = tx.declare("My Float".to_string(), raw::Dec::F32).unwrap();
 
-        let value_set = stream::Value::F32(12.3);
+        let value_set = raw::Value::F32(12.3);
         tx.update(dec_handle, value_set.clone()).unwrap();
 
         let stream = tx.stream;
         let mut rx = Stream::new(stream.as_slice());
 
-        if let Some(stream::StreamEvent::ValueDeclared(name, handle)) =
-            dbg!(rx.next_event().unwrap())
+        if let Some(raw::StreamEvent::ValueDeclared(name, handle)) = dbg!(rx.next_event().unwrap())
         {
             assert_eq!("My Float", &name);
 
-            if let Some(stream::StreamEvent::ValueUpdated(value_update)) =
+            if let Some(raw::StreamEvent::ValueUpdated(value_update)) =
                 dbg!(rx.next_event().unwrap())
             {
                 assert_eq!(handle, value_update.dec_handle);

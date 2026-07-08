@@ -6,7 +6,7 @@
 //! [`Deserialize`]: Deserialize
 
 use crate::{
-    serial::{Deserialize, SerialError, Serialize},
+    stream::serial::{Deserialize, SerialError, Serialize},
     time::MonoTime,
 };
 use std::{
@@ -404,7 +404,7 @@ mod tests {
     use crate::{
         buffer_queue::BufferQueue,
         log::{self, Target, TargetFilter},
-        serial::{Deserialize, SerialError, Serialize},
+        stream::serial::{Deserialize, SerialError, Serialize},
     };
     use std::{
         io::{self, Write},
