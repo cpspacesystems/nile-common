@@ -17,6 +17,39 @@ use std::{
     sync::RwLock,
 };
 
+/// A wrapper for other [`Target`] implementations which filters for [`Severity`]s of at least the
+/// given level.
+///
+/// [`Target`]: Target
+/// [`Severity`]: Severity
+pub struct TargetFilter<T> {
+    severity: Severity,
+    target: T,
+}
+
+impl<T> TargetFilter<T> {
+    /// Create a new [`TargetFilter`] which filters for at least the given [`Severity`].
+    ///
+    /// [`TargetFilter`]: TargetFilter
+    /// [`Severity`]: Severity
+    pub fn new(severity: Severity, target: T) -> TargetFilter<T> {
+        TargetFilter { severity, target }
+    }
+}
+
+impl<T> Target for TargetFilter<T>
+where
+    T: Target,
+{
+    fn log(&self, msg: &Message) -> io::Result<()> {
+        if msg.severity >= self.severity {
+            self.target.log(msg)
+        } else {
+            Ok(())
+        }
+    }
+}
+
 /// Targets a file for recording log [`Message`]s. The [`Target`] implementation is like that for
 /// [`TerminalTarget`], but without extra styling on the characters.
 ///
@@ -370,8 +403,8 @@ impl Deserialize for Message<'static> {
 mod tests {
     use crate::{
         buffer_queue::BufferQueue,
-        log::{self, Target},
-        serial::{Deserialize, Serialize},
+        log::{self, Target, TargetFilter},
+        serial::{Deserialize, SerialError, Serialize},
     };
     use std::{
         io::{self, Write},
@@ -445,5 +478,33 @@ mod tests {
         let recreated = log::Message::deserialize(&mut buf).unwrap();
 
         assert_eq!(message, recreated);
+    }
+
+    #[test]
+    fn filtering() {
+        let target = TargetFilter::new(log::Severity::Warning, VecTarget(RwLock::new(Vec::new())));
+        let info = log::Message::stamp_now(log::Severity::Info, "TAG", "Filter this").unwrap();
+        let warn = log::Message::stamp_now(log::Severity::Warning, "TAG", "But not this").unwrap();
+        let error = log::Message::stamp_now(log::Severity::Error, "TAG", "and not this").unwrap();
+
+        target.log(&info).unwrap();
+        target.log(&warn).unwrap();
+        target.log(&error).unwrap();
+
+        let mut buf = BufferQueue::new();
+        buf.stitch(target.target.0.write().unwrap().clone());
+
+        let messages = [
+            log::Message::deserialize(&mut buf).unwrap(),
+            log::Message::deserialize(&mut buf).unwrap(),
+        ];
+
+        assert_eq!(
+            log::Message::deserialize(&mut buf),
+            Err(SerialError::UnexpectedEnd)
+        );
+
+        assert_eq!(messages[0].severity, log::Severity::Warning);
+        assert_eq!(messages[1].severity, log::Severity::Error);
     }
 }
