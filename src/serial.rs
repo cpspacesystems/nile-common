@@ -233,3 +233,59 @@ impl_serialize_primitive!(u64);
 impl_serialize_primitive!(i16);
 impl_serialize_primitive!(i32);
 impl_serialize_primitive!(i64);
+
+#[cfg(test)]
+mod tests {
+    use std::collections::HashMap;
+
+    use crate::{
+        buffer_queue::BufferQueue,
+        serial::{Deserialize, Serialize},
+    };
+
+    macro_rules! test_roundtrip {
+        ($name:ident, $t:ty, $values:expr) => {
+            #[test]
+            fn $name() {
+                let values: [$t; _] = $values;
+
+                for value in values {
+                    let mut buf = $crate::buffer_queue::BufferQueue::new();
+                    buf.stitch(value.serialize());
+                    let recreated = <$t>::deserialize(&mut buf).unwrap();
+                    assert_eq!(value, recreated);
+                }
+            }
+        };
+    }
+
+    test_roundtrip!(roundtrip_u16, u16, [0, 13, 1231, 2339]);
+    test_roundtrip!(roundtrip_u32, u32, [0, 13, 1231, 2339]);
+    test_roundtrip!(roundtrip_u64, u64, [0, 13, 1231, 2339]);
+
+    test_roundtrip!(roundtrip_i16, i16, [0, -13, 1231, -2339]);
+    test_roundtrip!(roundtrip_i32, i32, [0, -13, 1231, -2339]);
+    test_roundtrip!(roundtrip_i64, i64, [0, -13, 1231, -2339]);
+
+    test_roundtrip!(roundtrip_f32, f32, [0.0, 0.12, -12.3456]);
+    test_roundtrip!(roundtrip_f64, f64, [0.0, 0.12, -12.3456]);
+
+    test_roundtrip!(
+        roundtrip_tuple,
+        (i32, f64),
+        [(23, 33.2211), (0, 0.001), (-23, f64::INFINITY)]
+    );
+
+    test_roundtrip!(
+        roundtrip_string,
+        String,
+        ["hello".to_string(), "another string".to_string()]
+    );
+
+    test_roundtrip!(roundtrip_vec, Vec<i32>, [vec![12, -3, 123], vec![]]);
+
+    test_roundtrip!(roundtrip_map, HashMap<String, i32>, [
+        HashMap::from([("key1".to_string(), 32), ("key2".to_string(), 3), ("hi :D".to_string(), -123)]),
+        HashMap::new()
+    ]);
+}
