@@ -19,7 +19,7 @@ pub trait Serialize {
     fn serialize(&self) -> Vec<u8>;
 }
 
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SerialError {
     UnexpectedEnd,
     Malformed,
