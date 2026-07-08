@@ -236,12 +236,8 @@ impl_serialize_primitive!(i64);
 
 #[cfg(test)]
 mod tests {
+    use crate::serial::{Deserialize, Serialize};
     use std::collections::HashMap;
-
-    use crate::{
-        buffer_queue::BufferQueue,
-        serial::{Deserialize, Serialize},
-    };
 
     macro_rules! test_roundtrip {
         ($name:ident, $t:ty, $values:expr) => {
