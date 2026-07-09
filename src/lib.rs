@@ -7,5 +7,6 @@ mod log_macros;
 pub mod buffer_queue;
 pub mod log;
 pub mod remap;
+pub mod stat;
 pub mod stream;
 pub mod time;
