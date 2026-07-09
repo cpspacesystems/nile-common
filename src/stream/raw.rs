@@ -417,9 +417,9 @@ impl TryFrom<u8> for DecTag {
 /// [`Dec`]: Dec
 #[derive(Debug, Clone, Copy)]
 pub struct ValueUpdate {
-    timestamp: MonoTime,
-    dec_handle: DecHandle,
-    value: Value,
+    pub timestamp: MonoTime,
+    pub dec_handle: DecHandle,
+    pub value: Value,
 }
 
 /// Handle for [`Dec`]s within [`DecMap`]s.
