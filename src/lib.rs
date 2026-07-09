@@ -1,6 +1,7 @@
 #![feature(string_from_utf8_lossy_owned)]
 #![feature(current_thread_id)]
 #![feature(thread_id_value)]
+#![feature(mpsc_is_disconnected)]
 
 #[macro_use]
 mod log_macros;

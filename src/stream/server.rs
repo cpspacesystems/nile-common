@@ -6,7 +6,7 @@ use crate::{
     stream::raw::{self, Dec, DecHandle, Stream, StreamError, StreamObject, Value},
 };
 use std::{
-    io,
+    io::{self, Read, Write},
     net::{TcpListener, TcpStream, ToSocketAddrs},
     sync::{Arc, Mutex, RwLock, mpsc},
     thread,
@@ -40,6 +40,7 @@ impl StreamServer {
     pub fn declare(&self, name: String, format: Dec) -> Result<DecHandle, StreamError> {
         let (object, dec_handle) = match self.main_stream.write() {
             Ok(mut s) => s.make_declare(name, format)?,
+
             Err(e) => {
                 return Err(StreamError::IOError(io::Error::other(format!(
                     "Could not acquire write lock: {}",
@@ -56,6 +57,7 @@ impl StreamServer {
     pub fn update(&self, dec_handle: DecHandle, value: Value) -> Result<(), StreamError> {
         let object = match self.main_stream.write() {
             Ok(mut s) => s.make_update(dec_handle, value)?,
+
             Err(e) => {
                 return Err(StreamError::IOError(io::Error::other(format!(
                     "Could not acquire write lock: {}",
@@ -74,12 +76,18 @@ impl StreamServer {
     fn send_object(&self, object: StreamObject<'static>) -> Result<(), StreamError> {
         match self.senders.lock() {
             Ok(mut senders) => {
-                for sender in senders.iter_mut() {
+                // Going in reverse to more easily remove elements
+                for i in (0..senders.len()).rev() {
+                    let sender = senders.get_mut(i).unwrap();
+
                     if let Err(_) = sender.send(object.clone()) {
-                        error!(
-                            TAG,
-                            "`StreamServer` failed to send object to a client thread!"
-                        );
+                        // If we don't remove bad channels, we hang the whole server once a client
+                        // disconnects, as the thread exits and the channel's receiver drops
+                        if sender.is_disconnected() {
+                            senders.remove(i);
+                        } else {
+                            warning!(TAG, "Channel failed to send by is not disconnected!");
+                        }
                     }
                 }
             }
@@ -99,7 +107,6 @@ impl StreamServer {
         A: ToSocketAddrs,
     {
         let listener = TcpListener::bind(path)?;
-        let mut client_count = 0;
         let senders = Arc::new(Mutex::new(Vec::new()));
         let thread_senders = senders.clone();
 
@@ -107,49 +114,39 @@ impl StreamServer {
             let senders = thread_senders;
 
             for s in listener.incoming() {
-                match s {
-                    Ok(s) => {
-                        let (tx, rx) = mpsc::channel();
-                        info!(TAG, "Connecting to client {client_count} ...");
-
-                        if let Err(e) = s
-                            .set_read_timeout(Some(TCP_TIMEOUT))
-                            .and_then(|()| s.set_write_timeout(Some(TCP_TIMEOUT)))
-                        {
-                            error!(TAG, "Could not set TCP timeouts: {}!", e);
-                            continue;
-                        }
-
-                        match senders.lock() {
-                            Ok(mut v) => {
-                                v.push(tx);
-                            }
-
-                            Err(e) => {
-                                error!(
-                                    TAG,
-                                    "Could not lock senders list! Not connecting to client {client_count}! {e}"
-                                );
-
-                                continue;
-                            }
-                        }
-
-                        thread::spawn(move || handle_stream_client(client_count, rx, s));
-                        info!(TAG, "Connected to client {client_count}.");
-                        client_count += 1;
-                    }
-
-                    Err(err) => {
+                let stream = match s {
+                    Ok(stream) => stream,
+                    Err(e) => {
                         critical!(
                             TAG,
                             "Could not accept incoming connected, stopping listener! {}",
-                            err
+                            e
                         );
-
                         break;
                     }
-                }
+                };
+
+                let mut v = match senders.lock() {
+                    Ok(v) => v,
+                    Err(e) => {
+                        error!(
+                            TAG,
+                            "Could not lock senders list connecting to new client: {e}"
+                        );
+
+                        continue;
+                    }
+                };
+
+                let sender = match spawn_handler(stream) {
+                    Ok(s) => s,
+                    Err(e) => {
+                        error!(TAG, "Failed to spawn handler for new client: {e}");
+                        continue;
+                    }
+                };
+
+                v.push(sender);
             }
         });
 
@@ -160,65 +157,72 @@ impl StreamServer {
     }
 }
 
+/// Spawn a handler thread for the given [`TcpStream`], returning a [`mpsc::Sender`] with which to
+/// send [`StreamObject`]s to the client.
+///
+/// [`TcpStream`]: TcpStream
+/// [`StreamObject`]: StreamObject
+/// [`mpsd::Sender`]: mpsd::Sender
+fn spawn_handler(stream: TcpStream) -> io::Result<mpsc::Sender<StreamObject<'static>>> {
+    let addr = stream.peer_addr()?;
+    let tag = format!("{addr}");
+    let (tx, rx) = mpsc::channel();
+
+    stream.set_read_timeout(Some(TCP_TIMEOUT))?;
+    stream.set_write_timeout(Some(TCP_TIMEOUT))?;
+
+    thread::spawn(move || handle_stream_client(rx, Stream::new(stream), tag));
+
+    Ok(tx)
+}
+
 /// Handle an individual connection to a client, given a [`mpsc::Receiver`] for [`StreamObject`]s
-/// which will be forwarded to the client.
+/// which will be forwarded to the client. Logs will be make with the given `tag`.
 ///
 /// [`StreamObject`]: StreamObject
 /// [`mpsc::Receiver`]: mpsc::Receiver
-fn handle_stream_client(client_id: i32, rx: mpsc::Receiver<raw::StreamObject>, stream: TcpStream) {
-    let tag = format!("Client {client_id}");
-    let this = thread::current_id().as_u64();
-
-    let mut s = raw::Stream::new(stream);
-
-    info!(&tag, "Client {client_id} handled on thread {}", this);
+fn handle_stream_client<T>(rx: mpsc::Receiver<StreamObject>, mut stream: Stream<T>, tag: String)
+where
+    T: Write + Read,
+{
+    info!(&tag, "Connected to client {}", tag);
 
     loop {
         match rx.try_recv() {
             Ok(object) => {
-                if let Err(e) = s.send_object(object) {
-                    critical!(&tag, "Failed to send object to client {}: {}", client_id, e);
+                if let Err(e) = stream.send_object(object) {
+                    critical!(&tag, "Failed to send object to client: {}", e);
                     break;
                 }
             }
 
             Err(mpsc::TryRecvError::Empty) => {}
 
-            Err(e) => {
-                critical!(&tag, "Error receiving stream event: {e}");
+            Err(mpsc::TryRecvError::Disconnected) => {
+                info!(
+                    &tag,
+                    "Client channel disconnected, exiting handler thread ..."
+                );
                 break;
             }
         }
 
-        match s.next_event() {
+        // Technically unnecessary, but it will probably help catch some issues.
+        match stream.next_event() {
             Ok(None) => {}
 
-            Ok(Some(event)) => {
-                warning!(
-                    &tag,
-                    "Client {} tried to send an event, it will be ignored: {:?}",
-                    client_id,
-                    event
-                );
+            Ok(Some(_)) => {
+                warning!(&tag, "Client tried to send an event, it will be ignored",);
             }
 
             Err(e) => {
-                critical!(
-                    &tag,
-                    "Malformed data on client {} stream: {}!",
-                    client_id,
-                    e
-                );
-
+                // We could probably continue here but something about the client state is clearly
+                // wrong so it would be best not to
+                critical!(&tag, "Malformed data on client stream: {}!", e);
                 break;
             }
         }
     }
 
-    critical!(
-        &tag,
-        "Closing connection for client {} and exiting thread {}",
-        client_id,
-        this
-    );
+    info!(&tag, "Closing connection for client and exiting thread");
 }
