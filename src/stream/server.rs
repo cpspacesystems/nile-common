@@ -25,6 +25,7 @@ const TCP_TIMEOUT: Duration = Duration::from_millis(10);
 pub struct StreamServer {
     main_stream: raw::SyncStream<()>,
     senders: Arc<Mutex<Vec<mpsc::Sender<StreamObject<'static>>>>>,
+    connection_prelude: Arc<RwLock<Vec<StreamObject<'static>>>>,
 }
 
 impl log::Target for StreamServer {
@@ -41,6 +42,16 @@ impl StreamServer {
         let (object, dec_handle) = match self.main_stream.write() {
             Ok(mut s) => s.make_declare(name, format)?,
 
+            Err(e) => {
+                return Err(StreamError::IOError(io::Error::other(format!(
+                    "Could not acquire write lock: {}",
+                    e
+                ))));
+            }
+        };
+
+        match self.connection_prelude.write() {
+            Ok(mut v) => v.push(object.clone()),
             Err(e) => {
                 return Err(StreamError::IOError(io::Error::other(format!(
                     "Could not acquire write lock: {}",
@@ -105,10 +116,14 @@ impl StreamServer {
     where
         A: ToSocketAddrs,
     {
-        let senders = Arc::new(Mutex::new(Vec::new()));
-        let thread_senders = senders.clone();
         let listener = TcpListener::bind(path)?;
         let addr = listener.local_addr()?;
+
+        let senders = Arc::new(Mutex::new(Vec::new()));
+        let connection_prelude = Arc::new(RwLock::new(Vec::new()));
+
+        let thread_senders = senders.clone();
+        let thread_prelude = connection_prelude.clone();
 
         info!(TAG, "Server listening on {}", addr);
 
@@ -116,12 +131,14 @@ impl StreamServer {
             .name(format!("Stream server on {addr}"))
             .spawn(move || {
                 let senders = thread_senders;
-                listen(listener, senders);
+                let connection_prelude = thread_prelude;
+                listen(listener, connection_prelude, senders);
             })?;
 
         Ok(StreamServer {
             main_stream: Arc::new(RwLock::new(Stream::new(()))),
             senders,
+            connection_prelude,
         })
     }
 }
@@ -133,7 +150,11 @@ impl StreamServer {
 /// [`TcpListener`]: TcpListener
 /// [`StreamObject`]: StreamObject
 /// [`mpsc::Sender`]: mpsc::Sender
-fn listen(listener: TcpListener, senders: Arc<Mutex<Vec<mpsc::Sender<StreamObject<'static>>>>>) {
+fn listen(
+    listener: TcpListener,
+    prelude: Arc<RwLock<Vec<StreamObject<'static>>>>,
+    senders: Arc<Mutex<Vec<mpsc::Sender<StreamObject<'static>>>>>,
+) {
     for s in listener.incoming() {
         let stream = match s {
             Ok(stream) => stream,
@@ -159,7 +180,7 @@ fn listen(listener: TcpListener, senders: Arc<Mutex<Vec<mpsc::Sender<StreamObjec
             }
         };
 
-        let sender = match spawn_handler(stream) {
+        let sender = match spawn_handler(prelude.clone(), stream) {
             Ok(s) => s,
             Err(e) => {
                 error!(TAG, "Failed to spawn handler for new client: {e}");
@@ -177,7 +198,10 @@ fn listen(listener: TcpListener, senders: Arc<Mutex<Vec<mpsc::Sender<StreamObjec
 /// [`TcpStream`]: TcpStream
 /// [`StreamObject`]: StreamObject
 /// [`mpsd::Sender`]: mpsd::Sender
-fn spawn_handler(stream: TcpStream) -> io::Result<mpsc::Sender<StreamObject<'static>>> {
+fn spawn_handler(
+    prelude: Arc<RwLock<Vec<StreamObject<'static>>>>,
+    stream: TcpStream,
+) -> io::Result<mpsc::Sender<StreamObject<'static>>> {
     let addr = stream.peer_addr()?;
     let tag = format!("Thread for {addr}");
     let (tx, rx) = mpsc::channel();
@@ -185,9 +209,21 @@ fn spawn_handler(stream: TcpStream) -> io::Result<mpsc::Sender<StreamObject<'sta
     stream.set_read_timeout(Some(TCP_TIMEOUT))?;
     stream.set_write_timeout(Some(TCP_TIMEOUT))?;
 
+    let mut stream = Stream::new(stream);
+
+    if let Ok(pre) = prelude.read() {
+        for obj in pre.iter() {
+            if let Err(e) = stream.send_object(obj) {
+                error!(&tag, "Failed to send prelude object: {}", e)
+            }
+        }
+    } else {
+        error!(&tag, "Failed to lock prelude for reading")
+    }
+
     let _ = thread::Builder::new()
         .name(format!("Thread for {addr}"))
-        .spawn(move || handle_stream_client(rx, Stream::new(stream), tag))?;
+        .spawn(move || handle_stream_client(rx, stream, tag))?;
 
     Ok(tx)
 }
@@ -206,7 +242,7 @@ where
     loop {
         match rx.try_recv() {
             Ok(object) => {
-                if let Err(e) = stream.send_object(object) {
+                if let Err(e) = stream.send_object(&object) {
                     critical!(&tag, "Failed to send object to client: {}", e);
                     break;
                 }
