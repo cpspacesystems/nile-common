@@ -179,14 +179,14 @@ fn listen(listener: TcpListener, senders: Arc<Mutex<Vec<mpsc::Sender<StreamObjec
 /// [`mpsd::Sender`]: mpsd::Sender
 fn spawn_handler(stream: TcpStream) -> io::Result<mpsc::Sender<StreamObject<'static>>> {
     let addr = stream.peer_addr()?;
-    let tag = format!("{addr}");
+    let tag = format!("Thread for {addr}");
     let (tx, rx) = mpsc::channel();
 
     stream.set_read_timeout(Some(TCP_TIMEOUT))?;
     stream.set_write_timeout(Some(TCP_TIMEOUT))?;
 
     let _ = thread::Builder::new()
-        .name(format!("Handler for {addr}"))
+        .name(format!("Thread for {addr}"))
         .spawn(move || handle_stream_client(rx, Stream::new(stream), tag))?;
 
     Ok(tx)
