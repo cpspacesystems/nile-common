@@ -2,7 +2,7 @@
 
 use crate::{buffer_queue::BufferQueue, stream::serial};
 use libc::CLOCK_MONOTONIC;
-use std::io;
+use std::{io, time::Duration};
 
 /// Convert nanoseconds to seconds.
 #[inline]
@@ -40,23 +40,33 @@ impl MonoTime {
     /// Get this [`MonoTime`] as a quantity of seconds from an arbitrary starting point.
     ///
     /// [`MonoTime`]: MonoTime
+    #[inline]
     pub fn seconds(&self) -> f64 {
         seconds(self.0)
+    }
+
+    /// Get this [`MonoTime`] as a whole number microseconds quantity from an arbitrary starting
+    /// point.
+    ///
+    /// [`MonoTime`]: MonoTime
+    #[inline]
+    pub fn micros(&self) -> u64 {
+        self.0 / 1000
     }
 
     /// Gets the absolute difference between the two [`MonoTime`]s in nanoseconds.
     ///
     /// [`MonoTime`]: MonoTime
     #[inline]
-    pub fn delta(&self, other: &MonoTime) -> u64 {
-        self.0.max(other.0) - self.0.min(other.0)
+    pub fn delta(&self, other: &MonoTime) -> Duration {
+        Duration::from_nanos(self.0.max(other.0) - self.0.min(other.0))
     }
 
     /// Get the time since this [`MonoTime`] in nanoseconds.
     ///
     /// [`MonoTime`]: MonoTime
     #[inline]
-    pub fn since(&self) -> io::Result<u64> {
+    pub fn since(&self) -> io::Result<Duration> {
         Ok(MonoTime::now()?.delta(self))
     }
 }

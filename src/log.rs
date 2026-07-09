@@ -132,8 +132,8 @@ where
         };
 
         let line = format!(
-            "{:>16.6} {} ({}) {}\n",
-            msg.timestamp.seconds(),
+            "{:>16}µs {} ({}) {}\n",
+            msg.timestamp.micros(),
             severity_note,
             msg.tag,
             msg.message
@@ -170,8 +170,8 @@ impl Target for TerminalTarget {
         };
 
         let line = format!(
-            "\x1b[2m{:>16.6}\x1b[0m {} \x1b[2;3m{}\x1b[0m {}\n",
-            msg.timestamp.seconds(),
+            "\x1b[2m{:>16}µs\x1b[0m {} \x1b[2;3m{}\x1b[0m {}\n",
+            msg.timestamp.micros(),
             severity_note,
             msg.tag,
             msg.message
