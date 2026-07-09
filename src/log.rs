@@ -296,6 +296,12 @@ impl<'s> Message<'s> {
         })
     }
 
+    /// Create a new, fully owned version of this [`Message`], which can be annotated as `'static`.
+    /// The `'static` doesn't come from static data, but rather that the data is owned, and thus the
+    /// internal [`Cow`]s don't contain references.
+    ///
+    /// [`Cow`]: Cow
+    /// [`Message`]: Message
     pub fn to_static(&self) -> Message<'static> {
         Message {
             timestamp: self.timestamp,
