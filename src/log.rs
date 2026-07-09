@@ -295,6 +295,15 @@ impl<'s> Message<'s> {
             message: Cow::from(message),
         })
     }
+
+    pub fn to_static(&self) -> Message<'static> {
+        Message {
+            timestamp: self.timestamp,
+            severity: self.severity,
+            tag: Cow::Owned(self.tag.clone().into_owned()),
+            message: Cow::Owned(self.message.clone().into_owned()),
+        }
+    }
 }
 
 /// Severity of log messages, see variant docs for descriptions. The [`Ord`]/[`PartialOrd`]
