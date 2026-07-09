@@ -170,7 +170,7 @@ impl Target for TerminalTarget {
         };
 
         let line = format!(
-            "\x1b[2m{:>16.6}\x1b[0m {} \x1b[2;3m{:<12}\x1b[0m {}\n",
+            "\x1b[2m{:>16.6}\x1b[0m {} \x1b[2;3m{}\x1b[0m {}\n",
             msg.timestamp.seconds(),
             severity_note,
             msg.tag,
