@@ -3,14 +3,21 @@
 //!
 //! [`StreamServer`]: crate::stream::server::StreamServer
 
-use crate::stream::raw::{Dec, DecHandle, Stream, StreamError, StreamEvent};
+use crate::{
+    log::Message,
+    stat::Stat,
+    stream::raw::{Dec, DecHandle, Stream, StreamError, StreamEvent, ValueUpdate},
+};
 use std::{
+    borrow::Cow,
     io,
     net::{TcpStream, ToSocketAddrs},
     time::Duration,
 };
 
 const TCP_TIMEOUT: Duration = Duration::from_millis(10);
+
+const STAT_WIDTH: usize = 32;
 
 /// A simple wrapper over [`Stream`] which plugs in a [`TcpStream`]. This wrapper hides
 /// functionality which would send events in order to make inter-op with [`StreamServer`]s less
@@ -21,6 +28,8 @@ const TCP_TIMEOUT: Duration = Duration::from_millis(10);
 /// [`StreamServer`]: crate::stream::server::StreamServer
 pub struct StreamClient {
     conn: Stream<TcpStream>,
+    delay_stat: Stat<STAT_WIDTH, Duration>,
+    remote_tag: String,
 }
 
 impl StreamClient {
@@ -30,12 +39,15 @@ impl StreamClient {
         A: ToSocketAddrs,
     {
         let stream = TcpStream::connect(addr)?;
+        let remote_tag = stream.peer_addr()?.to_string();
 
         stream.set_read_timeout(Some(TCP_TIMEOUT))?;
         stream.set_write_timeout(Some(TCP_TIMEOUT))?;
 
         Ok(StreamClient {
             conn: Stream::new(stream),
+            delay_stat: Stat::new(),
+            remote_tag,
         })
     }
 
@@ -53,6 +65,32 @@ impl StreamClient {
     /// [`StreamClient`]: StreamClient
     /// [`StreamEvent`]: StreamEvent
     pub fn next_event(&mut self) -> Result<Option<StreamEvent<'static>>, StreamError> {
-        self.conn.next_event()
+        Ok(match self.conn.next_event()? {
+            Some(StreamEvent::MessageLogged(msg)) => {
+                let delay = msg.timestamp.since()?;
+                self.delay_stat.add_sample(delay);
+
+                Some(StreamEvent::MessageLogged(Message {
+                    tag: Cow::Owned(format!("({}) {}", self.remote_tag, msg.tag)),
+                    ..msg
+                }))
+            }
+
+            event @ Some(StreamEvent::ValueUpdated(ValueUpdate { timestamp, .. })) => {
+                let delay = timestamp.since()?;
+                self.delay_stat.add_sample(delay);
+                event
+            }
+
+            event => event,
+        })
+    }
+
+    /// Get a [`Stat`] describing some information about the delays to do with when an event is sent
+    /// by the server and when it is received here by the client.
+    ///
+    /// [`Stat`]: Stat
+    pub fn delay_stats(&self) -> Stat<STAT_WIDTH, Duration> {
+        self.delay_stat
     }
 }
