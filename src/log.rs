@@ -263,20 +263,20 @@ pub struct Message<'s> {
     /// A [`MonoTime`] monotonic timestamp for the time this message was produced.
     ///
     /// [`MonoTime`]: MonoTime
-    timestamp: MonoTime,
+    pub(crate) timestamp: MonoTime,
 
     /// The [`Severity`] of the message, which can be used for filtering.
     ///
     /// [`Severity`]: Severity
-    severity: Severity,
+    pub(crate) severity: Severity,
 
     /// Should indicate the [`Message`]'s source, which is probably a module in code.
     ///
     /// [`Message`]: Message
-    tag: Cow<'s, str>,
+    pub(crate) tag: Cow<'s, str>,
 
     /// The message itself.
-    message: Cow<'s, str>,
+    pub(crate) message: Cow<'s, str>,
 }
 
 impl<'s> Message<'s> {
