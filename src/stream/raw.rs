@@ -218,7 +218,7 @@ where
     /// [`Stream`]: Stream
     pub fn declare(&mut self, name: String, format: Dec) -> Result<DecHandle, StreamError> {
         let (object, dec_handle) = self.make_declare(name, format)?;
-        self.send_object(object)?;
+        self.send_object(&object)?;
         Ok(dec_handle)
     }
 
@@ -232,7 +232,7 @@ where
     /// [`Stream::update`]: Stream::update
     pub fn update(&mut self, dec_handle: DecHandle, value: Value) -> Result<(), StreamError> {
         let value_update = self.make_update(dec_handle, value)?;
-        self.send_object(value_update)
+        self.send_object(&value_update)
     }
 
     /// Send a raw [`StreamObject`]. Note that this does not update any internal record or state for
@@ -240,7 +240,7 @@ where
     ///
     /// [`Stream`]: Stream
     /// [`StreamObject`]: StreamObject
-    pub(crate) fn send_object(&mut self, object: StreamObject) -> Result<(), StreamError> {
+    pub(crate) fn send_object(&mut self, object: &StreamObject) -> Result<(), StreamError> {
         let buf = object.serialize();
         self.stream.write(&buf)?;
         self.stream.flush()?;
