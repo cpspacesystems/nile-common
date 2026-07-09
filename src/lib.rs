@@ -1,4 +1,6 @@
 #![feature(string_from_utf8_lossy_owned)]
+#![feature(current_thread_id)]
+#![feature(thread_id_value)]
 
 #[macro_use]
 mod log_macros;

@@ -87,6 +87,36 @@ impl<T> Stream<T> {
     pub fn lookup(&self, dec_handle: DecHandle) -> Option<&Dec> {
         self.dec_map.get(dec_handle)
     }
+
+    /// Update the internal record of declarations and create a [`StreamObject`] which represents
+    /// the declaration, and a handle to it inside this [`Stream`].
+    ///
+    /// [`Stream`]: Stream
+    /// [`StreamObject`]: StreamObject
+    pub(crate) fn make_declare(
+        &mut self,
+        name: String,
+        format: Dec,
+    ) -> Result<(StreamObject<'static>, DecHandle), StreamError> {
+        let declaration = Declaration { name, dec: format };
+        let dec_handle = self.dec_map.add(declaration.clone())?;
+        Ok((StreamObject::Declaration(declaration), dec_handle))
+    }
+
+    /// Make a [`StreamObject`] representing and update to the given value.
+    ///
+    /// [`StreamObject`]: StreamObject
+    pub(crate) fn make_update(
+        &mut self,
+        dec_handle: DecHandle,
+        value: Value,
+    ) -> Result<StreamObject<'static>, StreamError> {
+        Ok(StreamObject::ValueUpdate(ValueUpdate {
+            timestamp: MonoTime::now()?,
+            dec_handle,
+            value,
+        }))
+    }
 }
 
 impl<R> Stream<R>
@@ -104,7 +134,7 @@ where
     /// [`StreamEvent`]: StreamEvent
     /// [`None`]: Option::None
     /// [`Err`]: Result::Err
-    pub fn next_event(&mut self) -> Result<Option<StreamEvent<'_>>, StreamError> {
+    pub fn next_event(&mut self) -> Result<Option<StreamEvent<'static>>, StreamError> {
         self.recv().map_err(|e| StreamError::IOError(e))?;
 
         match deserialize_stream_object(&self.dec_map, &mut self.buffer) {
@@ -168,13 +198,8 @@ where
     /// [`Value`]: Value
     /// [`Stream`]: Stream
     pub fn declare(&mut self, name: String, format: Dec) -> Result<DecHandle, StreamError> {
-        let declaration = Declaration { name, dec: format };
-        let dec_handle = self.dec_map.add(declaration.clone())?;
-        let object = StreamObject::Declaration(declaration);
-
-        self.stream.write_all(&object.serialize())?;
-        self.stream.flush()?;
-
+        let (object, dec_handle) = self.make_declare(name, format)?;
+        self.send_object(object)?;
         Ok(dec_handle)
     }
 
@@ -187,16 +212,19 @@ where
     /// [`Value`]: Value
     /// [`Stream::update`]: Stream::update
     pub fn update(&mut self, dec_handle: DecHandle, value: Value) -> Result<(), StreamError> {
-        let value_update = StreamObject::ValueUpdate(ValueUpdate {
-            timestamp: MonoTime::now()?,
-            dec_handle,
-            value,
-        });
+        let value_update = self.make_update(dec_handle, value)?;
+        self.send_object(value_update)
+    }
 
-        let buf = value_update.serialize();
-        self.stream.write_all(&buf)?;
+    /// Send a raw [`StreamObject`]. Note that this does not update any internal record or state for
+    /// the [`Stream`], so use carefully.
+    ///
+    /// [`Stream`]: Stream
+    /// [`StreamObject`]: StreamObject
+    pub(crate) fn send_object(&mut self, object: StreamObject) -> Result<(), StreamError> {
+        let buf = object.serialize();
+        self.stream.write(&buf)?;
         self.stream.flush()?;
-
         Ok(())
     }
 }
@@ -257,7 +285,7 @@ impl DecMap {
 /// The highest level object over a stream, all things sent over a stream can be represented as a
 /// variant of this type.
 #[derive(Debug, Clone)]
-enum StreamObject<'m> {
+pub(crate) enum StreamObject<'m> {
     Declaration(Declaration),
     ValueUpdate(ValueUpdate),
     LogMessage(log::Message<'m>),
