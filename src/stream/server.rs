@@ -8,11 +8,14 @@ use crate::{
 use std::{
     io,
     net::{TcpListener, TcpStream, ToSocketAddrs},
-    sync::{Arc, Mutex, mpsc},
+    sync::{Arc, Mutex, RwLock, mpsc},
     thread,
+    time::Duration,
 };
 
 const TAG: &'static str = "Stream Server";
+
+const TCP_TIMEOUT: Duration = Duration::from_millis(10);
 
 /// A server which hosts a one way stream, in which it may publish stream events to many clients.
 /// This server accepts TCP connections over the address it is created with.
@@ -20,7 +23,7 @@ const TAG: &'static str = "Stream Server";
 /// This server cannot inform new clients of past declarations, so it will be up to consumer code to
 /// do so.
 pub struct StreamServer {
-    main_stream: raw::Stream<()>,
+    main_stream: raw::SyncStream<()>,
     senders: Arc<Mutex<Vec<mpsc::Sender<StreamObject<'static>>>>>,
 }
 
@@ -34,15 +37,33 @@ impl log::Target for StreamServer {
 
 impl StreamServer {
     /// Declare a value to all connected clients.
-    pub fn declare(&mut self, name: String, format: Dec) -> Result<DecHandle, StreamError> {
-        let (object, dec_handle) = self.main_stream.make_declare(name, format)?;
+    pub fn declare(&self, name: String, format: Dec) -> Result<DecHandle, StreamError> {
+        let (object, dec_handle) = match self.main_stream.write() {
+            Ok(mut s) => s.make_declare(name, format)?,
+            Err(e) => {
+                return Err(StreamError::IOError(io::Error::other(format!(
+                    "Could not acquire write lock: {}",
+                    e
+                ))));
+            }
+        };
+
         self.send_object(object)?;
         Ok(dec_handle)
     }
 
     /// Update a value for all connected clients.
-    pub fn update(&mut self, dec_handle: DecHandle, value: Value) -> Result<(), StreamError> {
-        let object = self.main_stream.make_update(dec_handle, value)?;
+    pub fn update(&self, dec_handle: DecHandle, value: Value) -> Result<(), StreamError> {
+        let object = match self.main_stream.write() {
+            Ok(mut s) => s.make_update(dec_handle, value)?,
+            Err(e) => {
+                return Err(StreamError::IOError(io::Error::other(format!(
+                    "Could not acquire write lock: {}",
+                    e
+                ))));
+            }
+        };
+
         self.send_object(object)?;
         Ok(())
     }
@@ -91,6 +112,14 @@ impl StreamServer {
                         let (tx, rx) = mpsc::channel();
                         info!(TAG, "Connecting to client {client_count} ...");
 
+                        if let Err(e) = s
+                            .set_read_timeout(Some(TCP_TIMEOUT))
+                            .and_then(|()| s.set_write_timeout(Some(TCP_TIMEOUT)))
+                        {
+                            error!(TAG, "Could not set TCP timeouts: {}!", e);
+                            continue;
+                        }
+
                         match senders.lock() {
                             Ok(mut v) => {
                                 v.push(tx);
@@ -125,7 +154,7 @@ impl StreamServer {
         });
 
         Ok(StreamServer {
-            main_stream: Stream::new(()),
+            main_stream: Arc::new(RwLock::new(Stream::new(()))),
             senders: senders,
         })
     }
@@ -142,7 +171,7 @@ fn handle_stream_client(client_id: i32, rx: mpsc::Receiver<raw::StreamObject>, s
 
     let mut s = raw::Stream::new(stream);
 
-    info!(&tag, "Client {client_id} handled on thread {:#X}", this);
+    info!(&tag, "Client {client_id} handled on thread {}", this);
 
     loop {
         match rx.try_recv() {
@@ -188,7 +217,7 @@ fn handle_stream_client(client_id: i32, rx: mpsc::Receiver<raw::StreamObject>, s
 
     critical!(
         &tag,
-        "Closing connection for client {} and exiting thread {:#X}",
+        "Closing connection for client {} and exiting thread {}",
         client_id,
         this
     );

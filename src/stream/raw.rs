@@ -174,7 +174,26 @@ where
     /// Receive bytes over the stream and append them to the buffer.
     fn recv(&mut self) -> io::Result<()> {
         let mut buf = vec![0u8; Self::STREAM_READ_LEN];
-        self.stream.read(&mut buf)?;
+
+        let len = match self.stream.read(&mut buf) {
+            Ok(n) => n,
+
+            Err(err) => {
+                // These errors are largely mundane and indicate that we should retry
+
+                if err.kind() == io::ErrorKind::WouldBlock {
+                    return Ok(());
+                }
+
+                if err.kind() == io::ErrorKind::ResourceBusy {
+                    return Ok(());
+                }
+
+                return Err(err);
+            }
+        };
+
+        buf.truncate(len);
         self.buffer.stitch(buf);
         Ok(())
     }

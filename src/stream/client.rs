@@ -7,7 +7,10 @@ use crate::stream::raw::{Dec, DecHandle, Stream, StreamError, StreamEvent};
 use std::{
     io,
     net::{TcpStream, ToSocketAddrs},
+    time::Duration,
 };
+
+const TCP_TIMEOUT: Duration = Duration::from_millis(10);
 
 /// A simple wrapper over [`Stream`] which plugs in a [`TcpStream`]. This wrapper hides
 /// functionality which would send events in order to make inter-op with [`StreamServer`]s less
@@ -27,6 +30,9 @@ impl StreamClient {
         A: ToSocketAddrs,
     {
         let stream = TcpStream::connect(addr)?;
+
+        stream.set_read_timeout(Some(TCP_TIMEOUT))?;
+        stream.set_write_timeout(Some(TCP_TIMEOUT))?;
 
         Ok(StreamClient {
             conn: Stream::new(stream),
