@@ -74,27 +74,26 @@ impl StreamServer {
     ///
     /// [`StreamObject`]: StreamObject
     fn send_object(&self, object: StreamObject<'static>) -> Result<(), StreamError> {
-        match self.senders.lock() {
-            Ok(mut senders) => {
-                // Going in reverse to more easily remove elements
-                for i in (0..senders.len()).rev() {
-                    let sender = senders.get_mut(i).unwrap();
-
-                    if let Err(_) = sender.send(object.clone()) {
-                        // If we don't remove bad channels, we hang the whole server once a client
-                        // disconnects, as the thread exits and the channel's receiver drops
-                        if sender.is_disconnected() {
-                            senders.remove(i);
-                        } else {
-                            warning!(TAG, "Channel failed to send by is not disconnected!");
-                        }
-                    }
-                }
-            }
-
+        let mut senders = match self.senders.lock() {
+            Ok(senders) => senders,
             Err(_) => {
                 error!(TAG, "Could not lock senders list!");
                 return Err(StreamError::IOError(io::Error::other("Mutex poisoned")));
+            }
+        };
+
+        // Going in reverse to more easily remove elements
+        for i in (0..senders.len()).rev() {
+            let sender = senders.get_mut(i).unwrap();
+
+            if let Err(_) = sender.send(object.clone()) {
+                // If we don't remove bad channels, we hang the whole server once a client
+                // disconnects, as the thread exits and the channel's receiver drops
+                if sender.is_disconnected() {
+                    senders.remove(i);
+                } else {
+                    warning!(TAG, "Channel failed to send by is not disconnected!");
+                }
             }
         }
 
@@ -106,54 +105,69 @@ impl StreamServer {
     where
         A: ToSocketAddrs,
     {
-        let listener = TcpListener::bind(path)?;
         let senders = Arc::new(Mutex::new(Vec::new()));
         let thread_senders = senders.clone();
+        let listener = TcpListener::bind(path)?;
+        let addr = listener.local_addr()?;
 
-        thread::spawn(move || {
-            let senders = thread_senders;
+        info!(TAG, "Server listening on {}", addr);
 
-            for s in listener.incoming() {
-                let stream = match s {
-                    Ok(stream) => stream,
-                    Err(e) => {
-                        critical!(
-                            TAG,
-                            "Could not accept incoming connected, stopping listener! {}",
-                            e
-                        );
-                        break;
-                    }
-                };
-
-                let mut v = match senders.lock() {
-                    Ok(v) => v,
-                    Err(e) => {
-                        error!(
-                            TAG,
-                            "Could not lock senders list connecting to new client: {e}"
-                        );
-
-                        continue;
-                    }
-                };
-
-                let sender = match spawn_handler(stream) {
-                    Ok(s) => s,
-                    Err(e) => {
-                        error!(TAG, "Failed to spawn handler for new client: {e}");
-                        continue;
-                    }
-                };
-
-                v.push(sender);
-            }
-        });
+        let _ = thread::Builder::new()
+            .name(format!("Stream server on {addr}"))
+            .spawn(move || {
+                let senders = thread_senders;
+                listen(listener, senders);
+            })?;
 
         Ok(StreamServer {
             main_stream: Arc::new(RwLock::new(Stream::new(()))),
-            senders: senders,
+            senders,
         })
+    }
+}
+
+/// Listen, using the given [`TcpListener`], for new clients, appending a [`mpsc::Sender`] to the
+/// given [`Vec`] (wrapped in all the sync goodies) for sending [`StreamObject`]s to.
+///
+/// [`Vec`]: Vec
+/// [`TcpListener`]: TcpListener
+/// [`StreamObject`]: StreamObject
+/// [`mpsc::Sender`]: mpsc::Sender
+fn listen(listener: TcpListener, senders: Arc<Mutex<Vec<mpsc::Sender<StreamObject<'static>>>>>) {
+    for s in listener.incoming() {
+        let stream = match s {
+            Ok(stream) => stream,
+            Err(e) => {
+                critical!(
+                    TAG,
+                    "Could not accept incoming connected, stopping listener! {}",
+                    e
+                );
+                break;
+            }
+        };
+
+        let mut v = match senders.lock() {
+            Ok(v) => v,
+            Err(e) => {
+                error!(
+                    TAG,
+                    "Could not lock senders list connecting to new client: {e}"
+                );
+
+                continue;
+            }
+        };
+
+        let sender = match spawn_handler(stream) {
+            Ok(s) => s,
+            Err(e) => {
+                error!(TAG, "Failed to spawn handler for new client: {e}");
+                continue;
+            }
+        };
+
+        v.push(sender);
     }
 }
 
@@ -171,7 +185,9 @@ fn spawn_handler(stream: TcpStream) -> io::Result<mpsc::Sender<StreamObject<'sta
     stream.set_read_timeout(Some(TCP_TIMEOUT))?;
     stream.set_write_timeout(Some(TCP_TIMEOUT))?;
 
-    thread::spawn(move || handle_stream_client(rx, Stream::new(stream), tag));
+    let _ = thread::Builder::new()
+        .name(format!("Handler for {addr}"))
+        .spawn(move || handle_stream_client(rx, Stream::new(stream), tag))?;
 
     Ok(tx)
 }
@@ -213,6 +229,15 @@ where
 
             Ok(Some(_)) => {
                 warning!(&tag, "Client tried to send an event, it will be ignored",);
+            }
+
+            Err(StreamError::IOError(e)) => {
+                if e.kind() == io::ErrorKind::ConnectionReset {
+                    info!(&tag, "Client disconnected");
+                    break;
+                }
+
+                error!(&tag, "I/O Error reading stream: {}", e)
             }
 
             Err(e) => {
