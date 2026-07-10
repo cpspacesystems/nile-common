@@ -241,12 +241,24 @@ where
 
     loop {
         match rx.try_recv() {
-            Ok(object) => {
-                if let Err(e) = stream.send_object(&object) {
+            Ok(object) => match stream.send_object(&object) {
+                Ok(_) => (),
+
+                Err(StreamError::IOError(e)) => {
+                    if e.kind() == io::ErrorKind::BrokenPipe {
+                        info!(&tag, "Client disconnected, exiting handler thread ...");
+                        break;
+                    }
+
                     critical!(&tag, "Failed to send object to client: {}", e);
                     break;
                 }
-            }
+
+                Err(e) => {
+                    critical!(&tag, "Failed to send object to client: {}", e);
+                    break;
+                }
+            },
 
             Err(mpsc::TryRecvError::Empty) => {}
 
