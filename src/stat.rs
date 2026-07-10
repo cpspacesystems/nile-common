@@ -47,11 +47,20 @@ impl<const N: usize, T> Stat<N, T> {
         }
     }
 
+    /// Get the latest sample.
+    pub fn last(&self) -> Option<&T> {
+        if self.index == 0 && !self.populated {
+            return None;
+        }
+
+        self.samples.get(self.index)
+    }
+
     /// Get the current samples. The length of this slice may be less than `N` if the [`Stat`] has
     /// not yet been fully populated.
     ///
     /// [`Stat`]: Stat
-    pub fn samples(&self) -> &[T] {
+    fn samples(&self) -> &[T] {
         let n = match self.populated {
             true => N,
             false => self.index,
