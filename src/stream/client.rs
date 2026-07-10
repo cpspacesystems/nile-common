@@ -5,8 +5,7 @@
 
 use crate::{
     log::Message,
-    stat::Stat,
-    stream::raw::{Dec, DecHandle, Stream, StreamError, StreamEvent, ValueUpdate},
+    stream::raw::{Dec, DecHandle, Stream, StreamError, StreamEvent},
 };
 use std::{
     borrow::Cow,
@@ -17,8 +16,6 @@ use std::{
 
 const TCP_TIMEOUT: Duration = Duration::from_millis(10);
 
-const STAT_WIDTH: usize = 32;
-
 /// A simple wrapper over [`Stream`] which plugs in a [`TcpStream`]. This wrapper hides
 /// functionality which would send events in order to make inter-op with [`StreamServer`]s less
 /// error-prone.
@@ -28,7 +25,6 @@ const STAT_WIDTH: usize = 32;
 /// [`StreamServer`]: crate::stream::server::StreamServer
 pub struct StreamClient {
     conn: Stream<TcpStream>,
-    delay_stat: Stat<STAT_WIDTH, Duration>,
     remote_tag: String,
 }
 
@@ -46,7 +42,6 @@ impl StreamClient {
 
         Ok(StreamClient {
             conn: Stream::new(stream),
-            delay_stat: Stat::new(),
             remote_tag,
         })
     }
@@ -66,31 +61,12 @@ impl StreamClient {
     /// [`StreamEvent`]: StreamEvent
     pub fn next_event(&mut self) -> Result<Option<StreamEvent<'static>>, StreamError> {
         Ok(match self.conn.next_event()? {
-            Some(StreamEvent::MessageLogged(msg)) => {
-                let delay = msg.timestamp.since()?;
-                self.delay_stat.add_sample(delay);
-
-                Some(StreamEvent::MessageLogged(Message {
-                    tag: Cow::Owned(format!("({}) {}", self.remote_tag, msg.tag)),
-                    ..msg
-                }))
-            }
-
-            event @ Some(StreamEvent::ValueUpdated(ValueUpdate { timestamp, .. })) => {
-                let delay = timestamp.since()?;
-                self.delay_stat.add_sample(delay);
-                event
-            }
+            Some(StreamEvent::MessageLogged(msg)) => Some(StreamEvent::MessageLogged(Message {
+                tag: Cow::Owned(format!("({}) {}", self.remote_tag, msg.tag)),
+                ..msg
+            })),
 
             event => event,
         })
-    }
-
-    /// Get a [`Stat`] describing some information about the delays to do with when an event is sent
-    /// by the server and when it is received here by the client.
-    ///
-    /// [`Stat`]: Stat
-    pub fn delay_stats(&self) -> Stat<STAT_WIDTH, Duration> {
-        self.delay_stat
     }
 }
