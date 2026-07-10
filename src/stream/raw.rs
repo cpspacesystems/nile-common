@@ -426,7 +426,7 @@ pub struct ValueUpdate {
 ///
 /// [`Dec`]: Dec
 /// [`DecMap`]: DecMap
-#[derive(Debug, PartialEq, Eq, Clone, Copy)]
+#[derive(Debug, PartialEq, Eq, Clone, Copy, Hash)]
 pub struct DecHandle(u32);
 
 /// Pre-serialize values over a stream, this type can be serialized freely and is the base
