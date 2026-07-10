@@ -774,13 +774,10 @@ mod tests {
         let stream = tx.stream;
         let mut rx = Stream::new(stream.as_slice());
 
-        if let Some(raw::StreamEvent::ValueDeclared(name, handle)) = dbg!(rx.next_event().unwrap())
-        {
+        if let Some(raw::StreamEvent::ValueDeclared(name, handle)) = rx.next_event().unwrap() {
             assert_eq!("My Float", &name);
 
-            if let Some(raw::StreamEvent::ValueUpdated(value_update)) =
-                dbg!(rx.next_event().unwrap())
-            {
+            if let Some(raw::StreamEvent::ValueUpdated(value_update)) = rx.next_event().unwrap() {
                 assert_eq!(handle, value_update.dec_handle);
                 assert_eq!(value_set, value_update.value);
             } else {
