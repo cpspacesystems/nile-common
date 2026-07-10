@@ -20,8 +20,14 @@ const TCP_TIMEOUT: Duration = Duration::from_millis(10);
 /// A server which hosts a one way stream, in which it may publish stream events to many clients.
 /// This server accepts TCP connections over the address it is created with.
 ///
-/// This server cannot inform new clients of past declarations, so it will be up to consumer code to
-/// do so.
+/// This server keeps a record of [`Declaration`]s to for a "prelude" which can be sent to new
+/// connections to avoid [`ValueUpdate`]s being undeserializeable. This system _does not_ however
+/// send the current [`Value`]s to new connections, the "prelude" will only define the format of
+/// these [`Value`]s.
+///
+/// [`Declaration`]: Declaration
+/// [`Value`]: Value
+/// [`ValueUpdate`]: raw::ValueUpdate
 pub struct StreamServer {
     main_stream: raw::SyncStream<()>,
     senders: Arc<Mutex<Vec<mpsc::Sender<StreamObject<'static>>>>>,
