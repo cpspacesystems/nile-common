@@ -32,7 +32,7 @@ impl<T> TargetFilter<T> {
     ///
     /// [`TargetFilter`]: TargetFilter
     /// [`Severity`]: Severity
-    pub fn new(severity: Severity, target: T) -> TargetFilter<T> {
+    pub const fn new(severity: Severity, target: T) -> TargetFilter<T> {
         TargetFilter { severity, target }
     }
 }
