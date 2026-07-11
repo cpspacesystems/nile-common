@@ -74,7 +74,7 @@ impl<const N: usize> ValueRecord<N> {
     ///
     /// [`ValueUpdate`]: ValueUpdate
     pub fn period_average(&self, handle: DecHandle) -> Option<Duration> {
-        self.values.get(&handle).map(|mv| mv.stat.average())
+        self.values.get(&handle).and_then(|mv| mv.stat.average())
     }
 
     /// Get the maximum observed period of sampling (based on [`ValueUpdate`] timestamps) in the

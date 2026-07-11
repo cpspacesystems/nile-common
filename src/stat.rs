@@ -86,22 +86,40 @@ where
 }
 
 impl<const N: usize> Stat<N, f32> {
-    pub fn average(&self) -> f32 {
+    pub fn average(&self) -> Option<f32> {
+        let n = self.samples().len();
+
+        if n == 0 {
+            return None;
+        }
+
         let sum: f32 = self.samples().iter().sum();
-        sum / N as f32
+        Some(sum / n as f32)
     }
 }
 
 impl<const N: usize> Stat<N, f64> {
-    pub fn average(&self) -> f64 {
+    pub fn average(&self) -> Option<f64> {
+        let n = self.samples().len();
+
+        if n == 0 {
+            return None;
+        }
+
         let sum: f64 = self.samples().iter().sum();
-        sum / N as f64
+        Some(sum / n as f64)
     }
 }
 
 impl<const N: usize> Stat<N, Duration> {
-    pub fn average(&self) -> Duration {
+    pub fn average(&self) -> Option<Duration> {
+        let n = self.samples().len();
+
+        if n == 0 {
+            return None;
+        }
+
         let sum: Duration = self.samples().iter().sum();
-        sum / N as u32
+        Some(sum / n as u32)
     }
 }
