@@ -18,7 +18,8 @@ const TAG: &'static str = "Stream Server";
 const TCP_TIMEOUT: Duration = Duration::from_millis(10);
 
 /// A server which hosts a one way stream, in which it may publish stream events to many clients.
-/// This server accepts TCP connections over the address it is created with.
+/// This server accepts TCP connections over the address it is created with. Pings from clients are
+/// pinged back.
 ///
 /// This server keeps a record of [`Declaration`]s to for a "prelude" which can be sent to new
 /// connections to avoid [`ValueUpdate`]s being undeserializeable. This system _does not_ however
@@ -235,7 +236,8 @@ fn spawn_handler(
 }
 
 /// Handle an individual connection to a client, given a [`mpsc::Receiver`] for [`StreamObject`]s
-/// which will be forwarded to the client. Logs will be make with the given `tag`.
+/// which will be forwarded to the client. Logs will be make with the given `tag`. This function
+/// responds to pings from clients with a ping back.
 ///
 /// [`StreamObject`]: StreamObject
 /// [`mpsc::Receiver`]: mpsc::Receiver
@@ -277,9 +279,16 @@ where
             }
         }
 
-        // Technically unnecessary, but it will probably help catch some issues.
         match stream.next_event() {
             Ok(None) => {}
+
+            Ok(Some(raw::StreamEvent::Ping(time))) => {
+                debug!(&tag, "Got ping!");
+
+                if let Err(e) = stream.send_object(&raw::StreamObject::Ping(time)) {
+                    error!(&tag, "Failed to ping back client: {}", e);
+                }
+            }
 
             Ok(Some(_)) => {
                 warning!(&tag, "Client tried to send an event, it will be ignored",);
