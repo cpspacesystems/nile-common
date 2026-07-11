@@ -5,7 +5,8 @@
 
 use crate::{
     log::Message,
-    stream::raw::{Dec, DecHandle, Stream, StreamError, StreamEvent},
+    stream::raw::{Dec, DecHandle, Stream, StreamError, StreamEvent, StreamObject},
+    time::MonoTime,
 };
 use std::{
     borrow::Cow,
@@ -52,6 +53,12 @@ impl StreamClient {
     /// [`DecHandle`]: DecHandle
     pub fn lookup(&self, dec_handle: DecHandle) -> Option<&Dec> {
         self.conn.lookup(dec_handle)
+    }
+
+    /// Send a ping out with the current time to the connected server.
+    pub fn ping(&mut self) -> Result<(), StreamError> {
+        let now = MonoTime::now()?;
+        self.conn.send_object(&StreamObject::Ping(now))
     }
 
     /// Deserialize the next event off the [`StreamClient`]. This function will receive new bytes

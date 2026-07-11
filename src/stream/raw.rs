@@ -66,6 +66,8 @@ pub enum StreamEvent<'m> {
 
     /// A log message has been sent here.
     MessageLogged(log::Message<'m>),
+
+    Ping(MonoTime),
 }
 
 impl<T> Stream<T> {
@@ -163,6 +165,8 @@ where
                     StreamObject::LogMessage(message) => {
                         Ok(Some(StreamEvent::MessageLogged(message)))
                     }
+
+                    StreamObject::Ping(mt) => Ok(Some(StreamEvent::Ping(mt))),
                 }
             }
         }
@@ -308,6 +312,7 @@ pub(crate) enum StreamObject<'m> {
     Declaration(Declaration),
     ValueUpdate(ValueUpdate),
     LogMessage(log::Message<'m>),
+    Ping(MonoTime),
 }
 
 /// Tag for determining variant of a [`StreamObject`].
@@ -319,6 +324,7 @@ enum StreamObjectTag {
     Declaration = b'D',
     ValueUpdate = b'V',
     LogMessage = b'L',
+    Ping = b'P',
 }
 
 impl TryFrom<u8> for StreamObjectTag {
@@ -331,6 +337,7 @@ impl TryFrom<u8> for StreamObjectTag {
             value if value == Declaration as _ => Declaration,
             value if value == ValueUpdate as _ => ValueUpdate,
             value if value == LogMessage as _ => LogMessage,
+            value if value == Ping as _ => Ping,
             _ => return Err(()),
         })
     }
@@ -473,6 +480,11 @@ fn deserialize_stream_object(
             Ok(StreamObject::LogMessage(message))
         }
 
+        Ok(StreamObjectTag::Ping) => {
+            let time = MonoTime::deserialize(buf)?;
+            Ok(StreamObject::Ping(time))
+        }
+
         Err(_) => Err(StreamError::Malformed),
     }
 }
@@ -549,6 +561,12 @@ impl<'m> Serialize for StreamObject<'m> {
             StreamObject::LogMessage(message) => {
                 let mut buf = vec![StreamObjectTag::LogMessage as u8];
                 buf.append(&mut message.serialize());
+                buf
+            }
+
+            StreamObject::Ping(mt) => {
+                let mut buf = vec![StreamObjectTag::Ping as u8];
+                buf.append(&mut mt.serialize());
                 buf
             }
         }
