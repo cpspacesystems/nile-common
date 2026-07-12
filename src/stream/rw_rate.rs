@@ -3,9 +3,41 @@
 //! [`Read`]: std::io::Read
 //! [`Write`]: std::io::Write
 
-use std::io::{Read, Write};
+use std::{
+    fmt::Display,
+    io::{Read, Write},
+};
 
 use crate::{stat::Stat, time::MonoTime};
+
+/// Units for bytes (base of 1024, not 1000). The value of the variants is the exponent to raise
+/// 1024 to get the unit (e.g. `MigiByte = 2`, 1024^2 bytes is a MiB).
+pub enum ByteUnit {
+    Bytes = 0,
+    KiliByte = 1,
+    MigiByte = 2,
+    GigiByte = 3,
+}
+
+impl ByteUnit {
+    const MAX: ByteUnit = ByteUnit::GigiByte;
+
+    pub fn from_exponent(base: i32) -> Option<ByteUnit> {
+        match base {
+            0 => Some(ByteUnit::Bytes),
+            1 => Some(ByteUnit::KiliByte),
+            2 => Some(ByteUnit::MigiByte),
+            3 => Some(ByteUnit::GigiByte),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Debug, PartialEq, PartialOrd, Clone, Copy)]
+pub struct ByteRate(f64);
+
+#[derive(Debug, PartialEq, Eq, PartialOrd, Ord, Clone, Copy)]
+pub struct ByteQuantity(usize);
 
 /// Tracking for a [`Read`] and/or [`Write`] implementer.
 ///
@@ -36,23 +68,23 @@ impl<const N: usize, T> RWTrack<N, T> {
     }
 
     /// Gets the total number of bytes read.
-    pub fn read_total(&self) -> usize {
-        self.r_total
+    pub fn read_total(&self) -> ByteQuantity {
+        ByteQuantity(self.r_total)
     }
 
-    /// Gets a [`Stat`] (in units of bytes/sec) on the rates of reads.
-    pub fn read_stats(&self) -> Stat<N, f64> {
-        self.r_stat
+    /// Gets the rate of reads.
+    pub fn read_rate(&self) -> ByteRate {
+        ByteRate(self.r_stat.average().unwrap_or_default())
     }
 
     /// Gets the total number of bytes written.
-    pub fn write_total(&self) -> usize {
-        self.w_total
+    pub fn write_total(&self) -> ByteQuantity {
+        ByteQuantity(self.w_total)
     }
 
-    /// Gets a [`Stat`] (in units of bytes/sec) on the rates of writes.
-    pub fn write_stat(&self) -> Stat<N, f64> {
-        self.w_stat
+    /// Gets the rate of writes.
+    pub fn write_rate(&self) -> ByteRate {
+        ByteRate(self.w_stat.average().unwrap_or_default())
     }
 }
 
@@ -89,5 +121,52 @@ where
 
     fn flush(&mut self) -> std::io::Result<()> {
         self.rw.flush()
+    }
+}
+
+impl Display for ByteUnit {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            ByteUnit::Bytes => write!(f, "B"),
+            ByteUnit::KiliByte => write!(f, "KiB"),
+            ByteUnit::MigiByte => write!(f, "MiB"),
+            ByteUnit::GigiByte => write!(f, "GiB"),
+        }
+    }
+}
+
+impl Display for ByteQuantity {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        const BASE: usize = 1024;
+        let mut exp = 0;
+        let mut n = self.0;
+
+        while n > BASE && exp < ByteUnit::MAX as _ {
+            n /= BASE;
+            exp += 1;
+        }
+
+        match ByteUnit::from_exponent(exp) {
+            Some(unit) => write!(f, "{} {}", n, unit),
+            None => write!(f, "{} {}", self.0, ByteUnit::Bytes),
+        }
+    }
+}
+
+impl Display for ByteRate {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        const BASE: f64 = 1024f64;
+        let mut exp = 0;
+        let mut n = self.0;
+
+        while n > BASE && exp < ByteUnit::MAX as _ {
+            n /= BASE;
+            exp += 1;
+        }
+
+        match ByteUnit::from_exponent(exp) {
+            Some(unit) => write!(f, "{:.2} {}/s", n, unit),
+            None => write!(f, "{:.2} {}/s", self.0, ByteUnit::Bytes),
+        }
     }
 }

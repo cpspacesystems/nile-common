@@ -5,7 +5,10 @@
 
 use crate::{
     log::Message,
-    stream::raw::{Dec, DecHandle, Stream, StreamError, StreamEvent, StreamObject},
+    stream::{
+        raw::{Dec, DecHandle, Stream, StreamError, StreamEvent, StreamObject},
+        rw_rate::{ByteQuantity, ByteRate, RWTrack},
+    },
     time::MonoTime,
 };
 use std::{
@@ -17,6 +20,7 @@ use std::{
 
 const TAG: &'static str = "Client";
 const TCP_TIMEOUT: Duration = Duration::from_millis(10);
+const DEFAULT_TRACK_SAMPLES: usize = 64;
 
 /// A simple wrapper over [`Stream`] which plugs in a [`TcpStream`]. This wrapper hides
 /// functionality which would send events in order to make inter-op with [`StreamServer`]s less
@@ -25,8 +29,8 @@ const TCP_TIMEOUT: Duration = Duration::from_millis(10);
 /// [`Stream`]: Stream
 /// [`TcpStream`]: TcpStream
 /// [`StreamServer`]: crate::stream::server::StreamServer
-pub struct StreamClient {
-    conn: Stream<TcpStream>,
+pub struct StreamClient<const N: usize = DEFAULT_TRACK_SAMPLES> {
+    conn: Stream<RWTrack<N, TcpStream>>,
     remote_tag: String,
 }
 
@@ -45,7 +49,7 @@ impl StreamClient {
         stream.set_write_timeout(Some(TCP_TIMEOUT))?;
 
         Ok(StreamClient {
-            conn: Stream::new(stream),
+            conn: Stream::new(RWTrack::new(stream)),
             remote_tag,
         })
     }
@@ -88,5 +92,27 @@ impl StreamClient {
 
             event => event,
         })
+    }
+}
+
+impl<const N: usize> StreamClient<N> {
+    /// Gets the total number of bytes read over TCP.
+    pub fn read_total(&self) -> ByteQuantity {
+        self.conn.read_total()
+    }
+
+    /// Gets the average rate of reads over TCP.
+    pub fn read_rate(&self) -> ByteRate {
+        self.conn.read_rate()
+    }
+
+    /// Gets the total number of bytes write over TCP.
+    pub fn write_total(&self) -> ByteQuantity {
+        self.conn.write_total()
+    }
+
+    /// Gets the average rate of writes over TCP.
+    pub fn write_rate(&self) -> ByteRate {
+        self.conn.write_rate()
     }
 }

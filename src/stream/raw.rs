@@ -20,7 +20,10 @@ use crate::{
     buffer_queue::BufferQueue,
     log,
     remap::{Remap, RemapError},
-    stream::serial::{Deserialize, SerialError, Serialize},
+    stream::{
+        rw_rate::{ByteQuantity, ByteRate, RWTrack},
+        serial::{Deserialize, SerialError, Serialize},
+    },
     time::MonoTime,
 };
 use std::{
@@ -298,6 +301,28 @@ where
         self.stream.write(&buf)?;
         self.stream.flush()?;
         Ok(())
+    }
+}
+
+impl<const N: usize, T> Stream<RWTrack<N, T>> {
+    /// Gets the total number of bytes read.
+    pub fn read_total(&self) -> ByteQuantity {
+        self.stream.read_total()
+    }
+
+    /// Gets the rate of reads.
+    pub fn read_rate(&self) -> ByteRate {
+        self.stream.read_rate()
+    }
+
+    /// Gets the total number of bytes write.
+    pub fn write_total(&self) -> ByteQuantity {
+        self.stream.write_total()
+    }
+
+    /// Gets the rate of writes.
+    pub fn write_rate(&self) -> ByteRate {
+        self.stream.write_rate()
     }
 }
 
