@@ -15,6 +15,7 @@ use std::{
     time::Duration,
 };
 
+const TAG: &'static str = "Client";
 const TCP_TIMEOUT: Duration = Duration::from_millis(10);
 
 /// A simple wrapper over [`Stream`] which plugs in a [`TcpStream`]. This wrapper hides
@@ -37,6 +38,8 @@ impl StreamClient {
     {
         let stream = TcpStream::connect(addr)?;
         let remote_tag = stream.peer_addr()?.to_string();
+
+        info!(TAG, "Connected to {}", remote_tag);
 
         stream.set_read_timeout(Some(TCP_TIMEOUT))?;
         stream.set_write_timeout(Some(TCP_TIMEOUT))?;
@@ -68,6 +71,16 @@ impl StreamClient {
     /// [`StreamEvent`]: StreamEvent
     pub fn next_event(&mut self) -> Result<Option<StreamEvent<'static>>, StreamError> {
         Ok(match self.conn.next_event()? {
+            Some(StreamEvent::ValueDeclared(name, handle)) => {
+                debug!(TAG, "Declared '{}' (Handle: {})", name.as_str(), handle);
+                Some(StreamEvent::ValueDeclared(name, handle))
+            }
+
+            event @ Some(StreamEvent::ValueUndeclared(handle)) => {
+                debug!(TAG, "Undeclared (Handle: {})", handle);
+                event
+            }
+
             Some(StreamEvent::MessageLogged(msg)) => Some(StreamEvent::MessageLogged(Message {
                 tag: Cow::Owned(format!("({}) {}", self.remote_tag, msg.tag)),
                 ..msg

@@ -48,25 +48,47 @@ pub struct Stream<T> {
 /// [`Stream`]: Stream
 pub type SyncStream<T> = Arc<RwLock<Stream<T>>>;
 
-/// Data capture and deserialized over a [`Stream`] after being processed by the [`Stream`] iteself.
+/// Data captured and deserialized over a [`Stream`] after being processed by the [`Stream`]
+/// iteself. A number of stream events are up to the consumer to decide what to do with. See
+/// individual variant doc comments for more info on what to do with certain events.
 ///
 /// [`Stream`]: Stream
 #[derive(Debug, Clone)]
 pub enum StreamEvent<'m> {
     /// A new value has been declared, it is not populated yet but its format is attainable via the
-    /// [`DecHandle`] and its name is given here.
+    /// [`DecHandle`] (using the [`Stream::lookup`]) and its name is given here.
     ///
     /// [`DecHandle`]: DecHandle
+    /// [`Stream::lookup`]: Stream::lookup
     ValueDeclared(String, DecHandle),
 
-    /// A [`Value`] has been updated.
+    /// A value has been "undeclared", this should represent the intention to not update that value
+    /// anymore, though its probably advisable to classify updating an undeclared value as a mundane
+    /// error or warning rather than rely on it as a base assumption.
+    ///
+    /// What to do in response to an undeclaration is implementation dependant, but the [`Stream`]
+    /// will remove the value from its internal map, so it will not be retreivable anymore.
+    ValueUndeclared(DecHandle),
+
+    /// A [`Value`] has been updated. This will likely be among the more frequent events.
     ///
     /// [`Value`]: Value
     ValueUpdated(ValueUpdate),
 
-    /// A log message has been sent here.
+    /// A log message has been sent here. This is likely a frequent event.
     MessageLogged(log::Message<'m>),
 
+    /// The meaning and response to this event is mostly up to implementation, the typical use case
+    /// would be that a "client" send a timestamp from [`MonoTime::now`] to a "server", which
+    /// responds with the same timestamp verbatim. From this the client can derive delays over the
+    /// connection.
+    ///
+    /// If using [`server::StreamServer`] and [`client::StreamClient`] then this behavior is
+    /// implemented there, otherwise the definitions of the roles of "server" and "client" is
+    /// implementation dependant, and would be perfectly fine being switched dynamically on some
+    /// trigger for a more even and peer-to-peer style setup.
+    ///
+    /// [`MonoTime::now`]: MonoTime::now
     Ping(MonoTime),
 }
 
@@ -103,6 +125,20 @@ impl<T> Stream<T> {
         let declaration = Declaration { name, dec: format };
         let dec_handle = self.dec_map.add(declaration.clone())?;
         Ok((StreamObject::Declaration(declaration), dec_handle))
+    }
+
+    /// Remove the given [`DecHandle`] from the [`Stream`]'s map and create a new [`StreamObject`]
+    /// which would tell receivers to do the same.
+    ///
+    /// [`DecHandle`]: DecHandle
+    /// [`Stream`]: Stream
+    /// [`StreamObject`]: StreamObject
+    pub(crate) fn make_undeclare(
+        &mut self,
+        dec_handle: DecHandle,
+    ) -> Result<StreamObject<'static>, StreamError> {
+        self.dec_map.remove(dec_handle);
+        Ok(StreamObject::Undeclaration(dec_handle))
     }
 
     /// Make a [`StreamObject`] representing and update to the given value.
@@ -149,26 +185,29 @@ where
 
             Err(err) => Err(err),
 
-            Ok(object) => {
+            Ok(object) => Ok(Some({
                 self.buffer.clip();
 
                 match object {
-                    StreamObject::Declaration(declaration) => Ok(Some(StreamEvent::ValueDeclared(
+                    StreamObject::Declaration(declaration) => StreamEvent::ValueDeclared(
                         declaration.name.clone(),
                         self.dec_map.add(declaration)?,
-                    ))),
+                    ),
+
+                    StreamObject::Undeclaration(dec_handle) => {
+                        self.dec_map.remove(dec_handle);
+                        StreamEvent::ValueUndeclared(dec_handle)
+                    }
 
                     StreamObject::ValueUpdate(value_update) => {
-                        Ok(Some(StreamEvent::ValueUpdated(value_update)))
+                        StreamEvent::ValueUpdated(value_update)
                     }
 
-                    StreamObject::LogMessage(message) => {
-                        Ok(Some(StreamEvent::MessageLogged(message)))
-                    }
+                    StreamObject::LogMessage(message) => StreamEvent::MessageLogged(message),
 
-                    StreamObject::Ping(mt) => Ok(Some(StreamEvent::Ping(mt))),
+                    StreamObject::Ping(mt) => StreamEvent::Ping(mt),
                 }
-            }
+            })),
         }
     }
 
@@ -224,6 +263,16 @@ where
         let (object, dec_handle) = self.make_declare(name, format)?;
         self.send_object(&object)?;
         Ok(dec_handle)
+    }
+
+    /// Undeclare the given [`DecHandle`]. This removes that handle from this [`Stream`]'s mapping
+    /// and tells any receivers to also remove it.
+    ///
+    /// [`DecHandle`]: DecHandle
+    /// [`Stream`]: Stream
+    pub fn undeclare(&mut self, dec_handle: DecHandle) -> Result<(), StreamError> {
+        let object = self.make_undeclare(dec_handle)?;
+        self.send_object(&object)
     }
 
     /// Update a [`Value`]. The resulting update will be stamped with the present time. This
@@ -295,6 +344,11 @@ impl DecMap {
         Ok(DecHandle(remap_key))
     }
 
+    /// Remove an entry if it exists.
+    fn remove(&mut self, DecHandle(remap_key): DecHandle) {
+        self.0.remove(&remap_key);
+    }
+
     /// Get a [`Dec`] data format via the [`DecHandle`] returned when adding a new [`Declaration`].
     ///
     /// [`Dec`]: Dec
@@ -306,10 +360,14 @@ impl DecMap {
 }
 
 /// The highest level object over a stream, all things sent over a stream can be represented as a
-/// variant of this type.
+/// variant of this type. For info on the individual variations here see their corrosponding
+/// [`StreamEvent`].
+///
+/// [`StreamEvent`]: StreamEvent
 #[derive(Debug, Clone)]
 pub(crate) enum StreamObject<'m> {
     Declaration(Declaration),
+    Undeclaration(DecHandle),
     ValueUpdate(ValueUpdate),
     LogMessage(log::Message<'m>),
     Ping(MonoTime),
@@ -322,6 +380,7 @@ pub(crate) enum StreamObject<'m> {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 enum StreamObjectTag {
     Declaration = b'D',
+    Undeclaration = b'U',
     ValueUpdate = b'V',
     LogMessage = b'L',
     Ping = b'P',
@@ -335,6 +394,7 @@ impl TryFrom<u8> for StreamObjectTag {
 
         Ok(match value {
             value if value == Declaration as _ => Declaration,
+            value if value == Undeclaration as _ => Undeclaration,
             value if value == ValueUpdate as _ => ValueUpdate,
             value if value == LogMessage as _ => LogMessage,
             value if value == Ping as _ => Ping,
@@ -436,6 +496,12 @@ pub struct ValueUpdate {
 #[derive(Debug, PartialEq, Eq, Clone, Copy, Hash)]
 pub struct DecHandle(u32);
 
+impl Display for DecHandle {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{:#08X}", self.0)
+    }
+}
+
 /// Pre-serialize values over a stream, this type can be serialized freely and is the base
 /// representation of values (not declarations thereof).
 #[derive(Debug, PartialEq, Clone, Copy)]
@@ -467,8 +533,13 @@ fn deserialize_stream_object(
 
     match StreamObjectTag::try_from(*first) {
         Ok(StreamObjectTag::Declaration) => {
-            let object = Declaration::deserialize(buf).map(|d| StreamObject::Declaration(d))?;
-            Ok(object)
+            let declaration = Declaration::deserialize(buf)?;
+            Ok(StreamObject::Declaration(declaration))
+        }
+
+        Ok(StreamObjectTag::Undeclaration) => {
+            let handle = DecHandle::deserialize(buf)?;
+            Ok(StreamObject::Undeclaration(handle))
         }
 
         Ok(StreamObjectTag::ValueUpdate) => {
@@ -549,6 +620,12 @@ impl<'m> Serialize for StreamObject<'m> {
             StreamObject::Declaration(declaration) => {
                 let mut buf = vec![StreamObjectTag::Declaration as u8];
                 buf.append(&mut declaration.serialize());
+                buf
+            }
+
+            StreamObject::Undeclaration(dec_handle) => {
+                let mut buf = vec![StreamObjectTag::Undeclaration as u8];
+                buf.append(&mut dec_handle.serialize());
                 buf
             }
 
@@ -703,7 +780,8 @@ pub enum StreamError {
     /// point.
     Malformed,
 
-    /// A variant was well formed but not previously declared, variant index included here.
+    /// A variant was well formed but not part of the relevant declaration, variant index included
+    /// here.
     UndeclaredVariant(i32),
 
     /// A [`DecHandle`] which was recieved had not previously been declared.

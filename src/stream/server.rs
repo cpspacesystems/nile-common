@@ -47,7 +47,7 @@ impl StreamServer {
     /// Declare a value to all connected clients.
     pub fn declare(&self, name: String, format: Dec) -> Result<DecHandle, StreamError> {
         let (object, dec_handle) = match self.main_stream.write() {
-            Ok(mut s) => s.make_declare(name, format)?,
+            Ok(mut s) => s.make_declare(name.clone(), format)?,
 
             Err(e) => {
                 return Err(StreamError::IOError(io::Error::other(format!(
@@ -68,7 +68,37 @@ impl StreamServer {
         };
 
         self.send_object(object)?;
+        debug!(TAG, "Declared '{}' (Handle: {})", name, dec_handle);
         Ok(dec_handle)
+    }
+
+    /// Undeclare a value for all connected clients. This function appends the undeclaration to the
+    /// prelude, rather then remove the associated declaration from the prelude.
+    pub fn undeclare(&self, dec_handle: DecHandle) -> Result<(), StreamError> {
+        let object = match self.main_stream.write() {
+            Ok(mut s) => s.make_undeclare(dec_handle)?,
+
+            Err(e) => {
+                return Err(StreamError::IOError(io::Error::other(format!(
+                    "Could not acquire write lock: {}",
+                    e
+                ))));
+            }
+        };
+
+        match self.connection_prelude.write() {
+            Ok(mut v) => v.push(object.clone()),
+            Err(e) => {
+                return Err(StreamError::IOError(io::Error::other(format!(
+                    "Could not acquire write lock: {}",
+                    e
+                ))));
+            }
+        };
+
+        self.send_object(object)?;
+        debug!(TAG, "Undeclared (Handle: {})", dec_handle);
+        Ok(())
     }
 
     /// Update a value for all connected clients.
@@ -283,8 +313,6 @@ where
             Ok(None) => {}
 
             Ok(Some(raw::StreamEvent::Ping(time))) => {
-                debug!(&tag, "Got ping!");
-
                 if let Err(e) = stream.send_object(&raw::StreamObject::Ping(time)) {
                     error!(&tag, "Failed to ping back client: {}", e);
                 }
