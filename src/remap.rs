@@ -68,6 +68,11 @@ where
         Ok(key_hash)
     }
 
+    /// Remove a key-value pair if it exists.
+    pub fn remove(&mut self, remapped_key: &u32) {
+        let _ = self.map.remove(remapped_key);
+    }
+
     /// Get an element from the [`Map`] by its remapped key, if it exists.
     ///
     /// [`Map`]: Map
