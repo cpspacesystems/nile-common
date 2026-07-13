@@ -7,7 +7,7 @@ use crate::{
     log::Message,
     stream::{
         raw::{Dec, DecHandle, Stream, StreamError, StreamEvent, StreamObject},
-        rw_rate::{ByteQuantity, ByteRate, RWTrack},
+        rw_tracking::{ByteQuantity, ByteRate, RWTrack},
     },
     time::MonoTime,
 };

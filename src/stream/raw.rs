@@ -21,7 +21,7 @@ use crate::{
     log,
     remap::{Remap, RemapError},
     stream::{
-        rw_rate::{ByteQuantity, ByteRate, RWTrack},
+        rw_tracking::{ByteQuantity, ByteRate, RWTrack},
         serial::{Deserialize, SerialError, Serialize},
     },
     time::MonoTime,
