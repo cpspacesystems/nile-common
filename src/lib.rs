@@ -1,4 +1,5 @@
 #![feature(string_from_utf8_lossy_owned)]
+#![feature(formatting_options)]
 #![feature(mpsc_is_disconnected)]
 
 #[macro_use]

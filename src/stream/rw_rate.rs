@@ -127,7 +127,7 @@ where
 impl Display for ByteUnit {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            ByteUnit::Bytes => write!(f, "B"),
+            ByteUnit::Bytes => write!(f, "B  "),
             ByteUnit::KiliByte => write!(f, "KiB"),
             ByteUnit::MigiByte => write!(f, "MiB"),
             ByteUnit::GigiByte => write!(f, "GiB"),
@@ -146,9 +146,15 @@ impl Display for ByteQuantity {
             exp += 1;
         }
 
+        let w = f
+            .options()
+            .get_width()
+            .unwrap_or_default()
+            .saturating_sub(4) as usize;
+
         match ByteUnit::from_exponent(exp) {
-            Some(unit) => write!(f, "{} {}", n, unit),
-            None => write!(f, "{} {}", self.0, ByteUnit::Bytes),
+            Some(unit) => write!(f, "{:>width$} {}", n, unit, width = w),
+            None => write!(f, "{:>width$} {}", self.0, ByteUnit::Bytes, width = w),
         }
     }
 }
@@ -164,9 +170,15 @@ impl Display for ByteRate {
             exp += 1;
         }
 
+        let w = f
+            .options()
+            .get_width()
+            .unwrap_or_default()
+            .saturating_sub(6) as usize;
+
         match ByteUnit::from_exponent(exp) {
-            Some(unit) => write!(f, "{:.2} {}/s", n, unit),
-            None => write!(f, "{:.2} {}/s", self.0, ByteUnit::Bytes),
+            Some(unit) => write!(f, "{:>width$.2} {}/s", n, unit, width = w),
+            None => write!(f, "{:>width$.2} {}/s", self.0, ByteUnit::Bytes, width = w),
         }
     }
 }
