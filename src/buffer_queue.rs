@@ -93,8 +93,8 @@ where
 
     /// Undo all [`look`] operations, calling [`clip`] right after this function is a no-op.
     ///
-    /// [`look`]: look
-    /// [`clip`]: clip
+    /// [`look`]: BufferQueue::look
+    /// [`clip`]: BufferQueue::clip
     pub fn undo(&mut self) {
         self.buffer_cursor = 0;
         self.byte_cursor = 0;

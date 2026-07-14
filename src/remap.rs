@@ -73,9 +73,9 @@ where
         let _ = self.map.remove(remapped_key);
     }
 
-    /// Get an element from the [`Map`] by its remapped key, if it exists.
+    /// Get an element from the [`Remap`] by its remapped key, if it exists.
     ///
-    /// [`Map`]: Map
+    /// [`Remap`]: Remap
     pub fn get(&self, remapped_key: &u32) -> Option<&V> {
         self.map.get(remapped_key)
     }

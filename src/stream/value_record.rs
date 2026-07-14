@@ -1,7 +1,7 @@
 //! For keeping records on [`Value`]s over [`Stream`]s.
 //!
 //! [`Value`]: Value
-//! [`Stream`]: Stream
+//! [`Stream`]: crate::stream::raw::Stream
 
 use crate::{
     stat::Stat,

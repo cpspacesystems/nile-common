@@ -26,7 +26,7 @@ const TCP_TIMEOUT: Duration = Duration::from_millis(10);
 /// send the current [`Value`]s to new connections, the "prelude" will only define the format of
 /// these [`Value`]s.
 ///
-/// [`Declaration`]: Declaration
+/// [`Declaration`]: raw::Declaration
 /// [`Value`]: Value
 /// [`ValueUpdate`]: raw::ValueUpdate
 pub struct StreamServer {

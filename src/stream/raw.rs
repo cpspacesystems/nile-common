@@ -1,20 +1,6 @@
 //! Streaming between two devices or processes over some full duplex medium of sequential bytes (a
 //! file, socket, pipe, etc). Made specifically for updating a set of values, which may be declared
 //! dynamically, but commands and events could easily be made to work using enumerations.
-//!
-//! Summary of the format:
-//!
-//! Stream Object Tag:
-//!  - Declaration
-//!     - Name
-//!     - [`DecTag`]
-//!     - Optional extra data based on format
-//!  - Value Update
-//!     - TimeStamp ([`MonoTime`])
-//!     - [`DecHandle`]
-//!     - [`Value`](format in the [`Dec`] associated with the [`DecHandle`])
-//!  - Log Message
-//!     - TODO
 
 use crate::{
     buffer_queue::BufferQueue,
@@ -92,6 +78,8 @@ pub enum StreamEvent<'m> {
     /// trigger for a more even and peer-to-peer style setup.
     ///
     /// [`MonoTime::now`]: MonoTime::now
+    /// [`server::StreamServer`]: crate::stream::server::StreamServer
+    /// [`client::StreamClient`]: crate::stream::client::StreamClient
     Ping(MonoTime),
 }
 
@@ -514,10 +502,10 @@ pub struct ValueUpdate {
     pub value: Value,
 }
 
-/// Handle for [`Dec`]s within [`DecMap`]s.
+/// Handle for [`Dec`]s in a [`Stream`].
 ///
 /// [`Dec`]: Dec
-/// [`DecMap`]: DecMap
+/// [`Stream`]: Stream
 #[derive(Debug, PartialEq, Eq, Clone, Copy, Hash)]
 pub struct DecHandle(u32);
 
@@ -795,10 +783,10 @@ impl Serialize for Value {
     }
 }
 
-/// Errors which may occur while deserializing [`StreamObject`]s. These are largely mundane and/or
+/// Errors which may occur while deserializing [`StreamEvent`]s. These are largely mundane and/or
 /// non-critical errors, and should be handled rather gracefully.
 ///
-/// [`StreamObject`]: StreamObject
+/// [`StreamEvent`]: StreamEvent
 #[derive(Debug)]
 pub enum StreamError {
     /// Bad data. This will poison all further data so the interaction should be restarted at this

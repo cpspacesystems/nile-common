@@ -1,7 +1,7 @@
 //! NILE standard logging, with [`Serialize`] and [`Deserialize`] instances for transmition over
 //! [`Stream`]s.
 //!
-//! [`Stream`]: Stream
+//! [`Stream`]: crate::stream::raw::Stream
 //! [`Serialize`]: Serialize
 //! [`Deserialize`]: Deserialize
 
