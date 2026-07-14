@@ -443,6 +443,7 @@ pub enum Dec {
     U64,
 
     Enumeration(HashMap<i32, String>),
+    Record(Vec<(String, Dec)>),
 }
 
 /// Tags for [`Dec`]s to determine the variant in serialized format.
@@ -463,6 +464,7 @@ enum DecTag {
     U64 = b'l',
 
     Enumeration = b'e',
+    Record = b'r',
 }
 
 impl TryFrom<u8> for DecTag {
@@ -484,6 +486,7 @@ impl TryFrom<u8> for DecTag {
             value if value == U64 as _ => U64,
 
             value if value == Enumeration as _ => Enumeration,
+            value if value == Record as _ => Record,
 
             _ => return Err(()),
         })
@@ -495,7 +498,7 @@ impl TryFrom<u8> for DecTag {
 ///
 /// [`Value`]: Value
 /// [`Dec`]: Dec
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone)]
 pub struct ValueUpdate {
     pub timestamp: MonoTime,
     pub dec_handle: DecHandle,
@@ -517,7 +520,7 @@ impl Display for DecHandle {
 
 /// Pre-serialize values over a stream, this type can be serialized freely and is the base
 /// representation of values (not declarations thereof).
-#[derive(Debug, PartialEq, Clone, Copy)]
+#[derive(Debug, PartialEq, Clone)]
 pub enum Value {
     F32(f32),
     F64(f64),
@@ -531,6 +534,7 @@ pub enum Value {
     U64(u64),
 
     Enumeration(i32),
+    Record(Vec<Value>),
 }
 
 /// Deserialize a [`StreamObject`], this function determines what kind of [`StreamObject`] it is,
@@ -624,6 +628,17 @@ fn deserialize_value<'b>(dec: &Dec, buf: &mut BufferQueue<u8>) -> Result<Value, 
                 Err(StreamError::UndeclaredVariant(i))
             }
         }
+
+        Dec::Record(fields) => {
+            let mut v = Vec::new();
+
+            for (_, f) in fields {
+                let f_value = deserialize_value(f, buf)?;
+                v.push(f_value);
+            }
+
+            Ok(Value::Record(v))
+        }
     }
 }
 
@@ -665,7 +680,23 @@ impl<'m> Serialize for StreamObject<'m> {
 
 impl Serialize for Declaration {
     fn serialize(&self) -> Vec<u8> {
-        let mut buf = match &self.dec {
+        let mut buf = self.name.serialize();
+        buf.append(&mut self.dec.serialize());
+        buf
+    }
+}
+
+impl Deserialize for Declaration {
+    fn deserialize(buf: &mut BufferQueue<u8>) -> Result<Self, SerialError> {
+        let name = String::deserialize(buf)?;
+        let dec = Dec::deserialize(buf)?;
+        Ok(Declaration { name, dec })
+    }
+}
+
+impl Serialize for Dec {
+    fn serialize(&self) -> Vec<u8> {
+        match self {
             Dec::F32 => vec![DecTag::F32 as u8],
             Dec::F64 => vec![DecTag::F64 as u8],
             Dec::I16 => vec![DecTag::I16 as u8],
@@ -680,64 +711,37 @@ impl Serialize for Declaration {
                 buf.append(&mut hash_map.serialize());
                 buf
             }
-        };
 
-        buf.append(&mut self.name.serialize());
-        buf
+            Dec::Record(fields) => {
+                let mut buf = vec![DecTag::Record as u8];
+
+                for (name, field) in fields {
+                    buf.append(&mut name.serialize());
+                    buf.append(&mut field.serialize());
+                }
+
+                buf
+            }
+        }
     }
 }
 
-impl Deserialize for Declaration {
+impl Deserialize for Dec {
     fn deserialize(buf: &mut BufferQueue<u8>) -> Result<Self, SerialError> {
         let clipping = buf.look(1).ok_or(SerialError::UnexpectedEnd)?;
         let first = clipping.first().ok_or(SerialError::UnexpectedEnd)?;
-        let name = String::deserialize(buf)?;
 
         Ok(match DecTag::try_from(*first) {
-            Ok(DecTag::F32) => Declaration {
-                name,
-                dec: Dec::F32,
-            },
-
-            Ok(DecTag::F64) => Declaration {
-                name,
-                dec: Dec::F64,
-            },
-
-            Ok(DecTag::I16) => Declaration {
-                name,
-                dec: Dec::I16,
-            },
-
-            Ok(DecTag::I32) => Declaration {
-                name,
-                dec: Dec::I32,
-            },
-
-            Ok(DecTag::I64) => Declaration {
-                name,
-                dec: Dec::I64,
-            },
-
-            Ok(DecTag::U16) => Declaration {
-                name,
-                dec: Dec::U16,
-            },
-
-            Ok(DecTag::U32) => Declaration {
-                name,
-                dec: Dec::U32,
-            },
-
-            Ok(DecTag::U64) => Declaration {
-                name,
-                dec: Dec::U64,
-            },
-
-            Ok(DecTag::Enumeration) => Declaration {
-                name,
-                dec: Dec::Enumeration(HashMap::deserialize(buf)?),
-            },
+            Ok(DecTag::F32) => Dec::F32,
+            Ok(DecTag::F64) => Dec::F64,
+            Ok(DecTag::I16) => Dec::I16,
+            Ok(DecTag::I32) => Dec::I32,
+            Ok(DecTag::I64) => Dec::I64,
+            Ok(DecTag::U16) => Dec::U16,
+            Ok(DecTag::U32) => Dec::U32,
+            Ok(DecTag::U64) => Dec::U64,
+            Ok(DecTag::Enumeration) => Dec::Enumeration(HashMap::deserialize(buf)?),
+            Ok(DecTag::Record) => Dec::Record(Vec::deserialize(buf)?),
 
             Err(_) => return Err(SerialError::Malformed),
         })
@@ -779,6 +783,7 @@ impl Serialize for Value {
             Value::U32(v) => v.serialize(),
             Value::U64(v) => v.serialize(),
             Value::Enumeration(v) => v.serialize(),
+            Value::Record(v) => v.serialize(),
         }
     }
 }
