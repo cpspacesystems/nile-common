@@ -784,6 +784,12 @@ impl Serialize for Value {
             Value::U64(v) => v.serialize(),
             Value::Enumeration(v) => v.serialize(),
             Value::Record(v) => v.serialize(),
+
+            Value::ADT(i, v) => {
+                let mut buf = i.serialize();
+                buf.append(&mut v.serialize());
+                buf
+            }
         }
     }
 }
@@ -868,15 +874,17 @@ impl Error for StreamError {}
 
 #[cfg(test)]
 mod tests {
-    use std::sync::{Arc, RwLock};
-
     use crate::{
         log::{self, Target},
         stream::raw::{self, Stream, StreamEvent},
     };
+    use std::{
+        collections::HashMap,
+        sync::{Arc, RwLock},
+    };
 
     #[test]
-    fn value_reproduction() {
+    fn basic_value_reproduction() {
         let stream: Vec<u8> = Vec::new();
         let mut tx = Stream::new(stream);
 
@@ -918,5 +926,56 @@ mod tests {
         } else {
             panic!("Did not match log message")
         }
+    }
+
+    #[test]
+    fn enumerations() {
+        let stream: Vec<u8> = Vec::new();
+        let mut tx = Stream::new(stream);
+
+        let variants = HashMap::from([
+            (-1, "NegativeOne".to_string()),
+            (0, "Zero".to_string()),
+            (1, "One".to_string()),
+            (2, "Two".to_string()),
+        ]);
+
+        let dec_handle = tx
+            .declare("My Enum".to_string(), raw::Dec::Enumeration(variants))
+            .unwrap();
+
+        let value_set_0 = raw::Value::Enumeration(-1);
+        tx.update(dec_handle, value_set_0.clone()).unwrap();
+
+        let value_set_1 = raw::Value::Enumeration(2);
+        tx.update(dec_handle, value_set_1.clone()).unwrap();
+
+        let stream = tx.stream;
+        let mut rx = Stream::new(stream.as_slice());
+
+        let handle = match rx.next_event().unwrap().unwrap() {
+            StreamEvent::ValueDeclared(name, handle) => {
+                assert_eq!("My Enum", name);
+                handle
+            }
+
+            _ => panic!("Declaration not received"),
+        };
+
+        if let StreamEvent::ValueUpdated(vu) = rx.next_event().unwrap().unwrap() {
+            assert_eq!(handle, vu.dec_handle);
+            assert_eq!(value_set_0, vu.value);
+        } else {
+            panic!("Update not received");
+        }
+
+        if let StreamEvent::ValueUpdated(vu) = rx.next_event().unwrap().unwrap() {
+            assert_eq!(handle, vu.dec_handle);
+            assert_eq!(value_set_1, vu.value);
+        } else {
+            panic!("Update not received");
+        }
+
+        assert!(rx.next_event().unwrap().is_none());
     }
 }
