@@ -642,7 +642,7 @@ fn deserialize_value<'b>(dec: &Dec, buf: &mut BufferQueue<u8>) -> Result<Value, 
         }
 
         Dec::Record(fields) => {
-            let mut v = Vec::new();
+            let mut v = Vec::with_capacity(fields.len());
 
             for (_, f) in fields {
                 let f_value = deserialize_value(f, buf)?;
@@ -746,12 +746,7 @@ impl Serialize for Dec {
 
             Dec::Record(fields) => {
                 let mut buf = vec![DecTag::Record as u8];
-
-                for (name, field) in fields {
-                    buf.append(&mut name.serialize());
-                    buf.append(&mut field.serialize());
-                }
-
+                buf.append(&mut fields.serialize());
                 buf
             }
 
@@ -775,22 +770,22 @@ impl Deserialize for Dec {
         let clipping = buf.look(1).ok_or(SerialError::UnexpectedEnd)?;
         let first = clipping.first().ok_or(SerialError::UnexpectedEnd)?;
 
-        Ok(match DecTag::try_from(*first) {
-            Ok(DecTag::F32) => Dec::F32,
-            Ok(DecTag::F64) => Dec::F64,
-            Ok(DecTag::I16) => Dec::I16,
-            Ok(DecTag::I32) => Dec::I32,
-            Ok(DecTag::I64) => Dec::I64,
-            Ok(DecTag::U16) => Dec::U16,
-            Ok(DecTag::U32) => Dec::U32,
-            Ok(DecTag::U64) => Dec::U64,
-            Ok(DecTag::Enumeration) => Dec::Enumeration(HashMap::deserialize(buf)?),
-            Ok(DecTag::Record) => Dec::Record(Vec::deserialize(buf)?),
-            Ok(DecTag::ADT) => Dec::ADT(HashMap::deserialize(buf)?),
-            Ok(DecTag::Group) => Dec::Group(Vec::deserialize(buf)?),
-
-            Err(_) => return Err(SerialError::Malformed),
-        })
+        Ok(
+            match DecTag::try_from(*first).map_err(|()| SerialError::Malformed)? {
+                DecTag::F32 => Dec::F32,
+                DecTag::F64 => Dec::F64,
+                DecTag::I16 => Dec::I16,
+                DecTag::I32 => Dec::I32,
+                DecTag::I64 => Dec::I64,
+                DecTag::U16 => Dec::U16,
+                DecTag::U32 => Dec::U32,
+                DecTag::U64 => Dec::U64,
+                DecTag::Enumeration => Dec::Enumeration(HashMap::deserialize(buf)?),
+                DecTag::Record => Dec::Record(Vec::deserialize(buf)?),
+                DecTag::ADT => Dec::ADT(HashMap::deserialize(buf)?),
+                DecTag::Group => Dec::Group(Vec::deserialize(buf)?),
+            },
+        )
     }
 }
 
@@ -829,7 +824,16 @@ impl Serialize for Value {
             Value::U32(v) => v.serialize(),
             Value::U64(v) => v.serialize(),
             Value::Enumeration(v) => v.serialize(),
-            Value::Record(v) => v.serialize(),
+
+            Value::Record(fields) => {
+                let mut buf = Vec::new();
+
+                for f in fields {
+                    buf.append(&mut f.serialize());
+                }
+
+                buf
+            }
 
             Value::ADT(i, v) => {
                 let mut buf = i.serialize();
@@ -1020,6 +1024,54 @@ mod tests {
         if let StreamEvent::ValueUpdated(vu) = rx.next_event().unwrap().unwrap() {
             assert_eq!(handle, vu.dec_handle);
             assert_eq!(value_set_1, vu.value);
+        } else {
+            panic!("Update not received");
+        }
+
+        assert!(rx.next_event().unwrap().is_none());
+    }
+
+    #[test]
+    fn records() {
+        let stream: Vec<u8> = Vec::new();
+        let mut tx = Stream::new(stream);
+
+        let fields = vec![
+            ("x".to_string(), raw::Dec::F32),
+            ("y".to_string(), raw::Dec::F32),
+        ];
+        let dec_handle = tx
+            .declare("My Record".to_string(), raw::Dec::Record(fields))
+            .unwrap();
+
+        let value_0 = raw::Value::Record(vec![raw::Value::F32(1.0), raw::Value::F32(-1.0)]);
+        tx.update(dec_handle, value_0.clone()).unwrap();
+
+        let value_1 = raw::Value::Record(vec![raw::Value::F32(3.0), raw::Value::F32(-1.5)]);
+        tx.update(dec_handle, value_1.clone()).unwrap();
+
+        let stream = tx.stream.as_slice();
+        let mut rx = Stream::new(stream);
+
+        let handle = match rx.next_event().unwrap().unwrap() {
+            StreamEvent::ValueDeclared(name, handle) => {
+                assert_eq!("My Record", name);
+                handle
+            }
+
+            _ => panic!("Declaration not received"),
+        };
+
+        if let StreamEvent::ValueUpdated(vu) = rx.next_event().unwrap().unwrap() {
+            assert_eq!(handle, vu.dec_handle);
+            assert_eq!(value_0, vu.value);
+        } else {
+            panic!("Update not received");
+        }
+
+        if let StreamEvent::ValueUpdated(vu) = rx.next_event().unwrap().unwrap() {
+            assert_eq!(handle, vu.dec_handle);
+            assert_eq!(value_1, vu.value);
         } else {
             panic!("Update not received");
         }
