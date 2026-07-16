@@ -659,7 +659,8 @@ fn deserialize_value<'b>(dec: &Dec, buf: &mut BufferQueue<u8>) -> Result<Value, 
                 None => return Err(StreamError::UndeclaredVariant(index as _)),
             };
 
-            deserialize_value(&relevant_dec.dec, buf)
+            let inner = deserialize_value(&relevant_dec.dec, buf)?;
+            Ok(Value::ADT(index, Box::new(inner)))
         }
 
         Dec::Group(members) => {
@@ -1056,6 +1057,77 @@ mod tests {
         let handle = match rx.next_event().unwrap().unwrap() {
             StreamEvent::ValueDeclared(name, handle) => {
                 assert_eq!("My Record", name);
+                handle
+            }
+
+            _ => panic!("Declaration not received"),
+        };
+
+        if let StreamEvent::ValueUpdated(vu) = rx.next_event().unwrap().unwrap() {
+            assert_eq!(handle, vu.dec_handle);
+            assert_eq!(value_0, vu.value);
+        } else {
+            panic!("Update not received");
+        }
+
+        if let StreamEvent::ValueUpdated(vu) = rx.next_event().unwrap().unwrap() {
+            assert_eq!(handle, vu.dec_handle);
+            assert_eq!(value_1, vu.value);
+        } else {
+            panic!("Update not received");
+        }
+
+        assert!(rx.next_event().unwrap().is_none());
+    }
+
+    #[test]
+    fn adts() {
+        let stream = Vec::new();
+        let mut tx = Stream::new(stream);
+
+        let variants = HashMap::from([
+            (
+                0,
+                raw::Declaration {
+                    name: "One".to_string(),
+                    dec: raw::Dec::F64,
+                },
+            ),
+            (
+                -1,
+                raw::Declaration {
+                    name: "Two".to_string(),
+                    dec: raw::Dec::Record(vec![
+                        ("x".to_string(), raw::Dec::U16),
+                        ("y".to_string(), raw::Dec::U16),
+                    ]),
+                },
+            ),
+        ]);
+
+        let dec_handle = tx
+            .declare("My ADT".to_string(), raw::Dec::ADT(variants))
+            .unwrap();
+
+        let value_0 = raw::Value::ADT(
+            -1,
+            Box::new(raw::Value::Record(vec![
+                raw::Value::U16(1),
+                raw::Value::U16(9283),
+            ])),
+        );
+
+        tx.update(dec_handle, value_0.clone()).unwrap();
+
+        let value_1 = raw::Value::ADT(0, Box::new(raw::Value::F64(3.1415)));
+
+        tx.update(dec_handle, value_1.clone()).unwrap();
+
+        let mut rx = Stream::new(tx.stream.as_slice());
+
+        let handle = match rx.next_event().unwrap().unwrap() {
+            StreamEvent::ValueDeclared(name, handle) => {
+                assert_eq!("My ADT", name);
                 handle
             }
 
