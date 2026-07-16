@@ -445,6 +445,8 @@ pub enum Dec {
     Enumeration(HashMap<i32, String>),
     Record(Vec<(String, Dec)>),
     ADT(HashMap<i32, Declaration>),
+
+    Group(Vec<Declaration>),
 }
 
 /// Tags for [`Dec`]s to determine the variant in serialized format.
@@ -467,6 +469,8 @@ enum DecTag {
     Enumeration = b'e',
     Record = b'r',
     ADT = b'a',
+
+    Group = b'g',
 }
 
 impl TryFrom<u8> for DecTag {
@@ -490,6 +494,8 @@ impl TryFrom<u8> for DecTag {
             value if value == Enumeration as _ => Enumeration,
             value if value == Record as _ => Record,
             value if value == ADT as _ => ADT,
+
+            value if value == Group as _ => Group,
 
             _ => return Err(()),
         })
@@ -539,6 +545,8 @@ pub enum Value {
     Enumeration(i32),
     Record(Vec<Value>),
     ADT(i32, Box<Value>),
+
+    Group(Vec<Value>),
 }
 
 /// Deserialize a [`StreamObject`], this function determines what kind of [`StreamObject`] it is,
@@ -653,6 +661,16 @@ fn deserialize_value<'b>(dec: &Dec, buf: &mut BufferQueue<u8>) -> Result<Value, 
 
             deserialize_value(&relevant_dec.dec, buf)
         }
+
+        Dec::Group(members) => {
+            let mut member_values = Vec::with_capacity(members.len());
+
+            for m in members {
+                member_values.push(deserialize_value(&m.dec, buf)?);
+            }
+
+            Ok(Value::Group(member_values))
+        }
     }
 }
 
@@ -739,12 +757,13 @@ impl Serialize for Dec {
 
             Dec::ADT(variants) => {
                 let mut buf = vec![DecTag::ADT as u8];
+                buf.append(&mut variants.serialize());
+                buf
+            }
 
-                for (tag, declaration) in variants {
-                    buf.append(&mut tag.serialize());
-                    buf.append(&mut declaration.serialize());
-                }
-
+            Dec::Group(members) => {
+                let mut buf = vec![DecTag::Group as u8];
+                buf.append(&mut members.serialize());
                 buf
             }
         }
@@ -768,6 +787,7 @@ impl Deserialize for Dec {
             Ok(DecTag::Enumeration) => Dec::Enumeration(HashMap::deserialize(buf)?),
             Ok(DecTag::Record) => Dec::Record(Vec::deserialize(buf)?),
             Ok(DecTag::ADT) => Dec::ADT(HashMap::deserialize(buf)?),
+            Ok(DecTag::Group) => Dec::Group(Vec::deserialize(buf)?),
 
             Err(_) => return Err(SerialError::Malformed),
         })
@@ -816,6 +836,8 @@ impl Serialize for Value {
                 buf.append(&mut v.serialize());
                 buf
             }
+
+            Value::Group(members) => members.serialize(),
         }
     }
 }
