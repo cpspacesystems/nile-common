@@ -419,7 +419,7 @@ impl TryFrom<u8> for StreamObjectTag {
 /// A declaration of the name and format of [`Value`]s to come.
 ///
 /// [`Value`]: Value
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Declaration {
     name: String,
     dec: Dec,
@@ -444,6 +444,7 @@ pub enum Dec {
 
     Enumeration(HashMap<i32, String>),
     Record(Vec<(String, Dec)>),
+    ADT(HashMap<i32, Declaration>),
 }
 
 /// Tags for [`Dec`]s to determine the variant in serialized format.
@@ -465,6 +466,7 @@ enum DecTag {
 
     Enumeration = b'e',
     Record = b'r',
+    ADT = b'a',
 }
 
 impl TryFrom<u8> for DecTag {
@@ -487,6 +489,7 @@ impl TryFrom<u8> for DecTag {
 
             value if value == Enumeration as _ => Enumeration,
             value if value == Record as _ => Record,
+            value if value == ADT as _ => ADT,
 
             _ => return Err(()),
         })
@@ -535,6 +538,7 @@ pub enum Value {
 
     Enumeration(i32),
     Record(Vec<Value>),
+    ADT(i32, Box<Value>),
 }
 
 /// Deserialize a [`StreamObject`], this function determines what kind of [`StreamObject`] it is,
@@ -639,6 +643,16 @@ fn deserialize_value<'b>(dec: &Dec, buf: &mut BufferQueue<u8>) -> Result<Value, 
 
             Ok(Value::Record(v))
         }
+
+        Dec::ADT(variants) => {
+            let index = i32::deserialize(buf)?;
+            let relevant_dec = match variants.get(&index) {
+                Some(d) => d,
+                None => return Err(StreamError::UndeclaredVariant(index as _)),
+            };
+
+            deserialize_value(&relevant_dec.dec, buf)
+        }
     }
 }
 
@@ -722,6 +736,17 @@ impl Serialize for Dec {
 
                 buf
             }
+
+            Dec::ADT(variants) => {
+                let mut buf = vec![DecTag::ADT as u8];
+
+                for (tag, declaration) in variants {
+                    buf.append(&mut tag.serialize());
+                    buf.append(&mut declaration.serialize());
+                }
+
+                buf
+            }
         }
     }
 }
@@ -742,6 +767,7 @@ impl Deserialize for Dec {
             Ok(DecTag::U64) => Dec::U64,
             Ok(DecTag::Enumeration) => Dec::Enumeration(HashMap::deserialize(buf)?),
             Ok(DecTag::Record) => Dec::Record(Vec::deserialize(buf)?),
+            Ok(DecTag::ADT) => Dec::ADT(HashMap::deserialize(buf)?),
 
             Err(_) => return Err(SerialError::Malformed),
         })
