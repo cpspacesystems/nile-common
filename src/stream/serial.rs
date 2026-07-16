@@ -44,7 +44,8 @@ where
     V: Serialize,
 {
     fn serialize(&self) -> Vec<u8> {
-        let mut buf = (self.len() as u32).serialize();
+        let mut buf = Vec::with_capacity(size_of::<u32>() + self.len() * size_of::<(K, V)>());
+        buf.append(&mut (self.len() as u32).serialize());
 
         for pair in self.into_iter() {
             buf.append(&mut pair.serialize());
