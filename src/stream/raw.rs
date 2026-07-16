@@ -446,7 +446,7 @@ pub enum Dec {
     Record(Vec<(String, Dec)>),
     ADT(HashMap<i32, Declaration>),
 
-    Group(Vec<Declaration>),
+    Group(Vec<(String, Dec)>),
 }
 
 /// Tags for [`Dec`]s to determine the variant in serialized format.
@@ -666,8 +666,8 @@ fn deserialize_value<'b>(dec: &Dec, buf: &mut BufferQueue<u8>) -> Result<Value, 
         Dec::Group(members) => {
             let mut member_values = Vec::with_capacity(members.len());
 
-            for m in members {
-                member_values.push(deserialize_value(&m.dec, buf)?);
+            for (_name, dec) in members {
+                member_values.push(deserialize_value(&dec, buf)?);
             }
 
             Ok(Value::Group(member_values))
@@ -937,7 +937,7 @@ impl Error for StreamError {}
 mod tests {
     use crate::{
         log::{self, Target},
-        stream::raw::{self, Dec, Declaration, Stream, StreamEvent, Value},
+        stream::raw::{self, Dec, Stream, StreamEvent, Value},
     };
     use std::{
         collections::HashMap,
@@ -1165,21 +1165,15 @@ mod tests {
         let mut tx = Stream::new(stream);
 
         let group = vec![
-            Declaration {
-                name: "float".to_string(),
-                dec: Dec::F32,
-            },
-            Declaration {
-                name: "index".to_string(),
-                dec: Dec::U16,
-            },
-            Declaration {
-                name: "rec".to_string(),
-                dec: Dec::Record(vec![
+            ("float".to_string(), Dec::F32),
+            ("index".to_string(), Dec::U16),
+            (
+                "rec".to_string(),
+                Dec::Record(vec![
                     ("a".to_string(), Dec::I16),
                     ("b".to_string(), Dec::I32),
                 ]),
-            },
+            ),
         ];
 
         let dec_handle = tx
