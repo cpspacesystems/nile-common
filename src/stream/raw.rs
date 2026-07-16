@@ -842,7 +842,15 @@ impl Serialize for Value {
                 buf
             }
 
-            Value::Group(members) => members.serialize(),
+            Value::Group(members) => {
+                let mut buf = Vec::new();
+
+                for m in members {
+                    buf.append(&mut m.serialize());
+                }
+
+                buf
+            }
         }
     }
 }
@@ -929,7 +937,7 @@ impl Error for StreamError {}
 mod tests {
     use crate::{
         log::{self, Target},
-        stream::raw::{self, Stream, StreamEvent},
+        stream::raw::{self, Dec, Declaration, Stream, StreamEvent, Value},
     };
     use std::{
         collections::HashMap,
@@ -1128,6 +1136,76 @@ mod tests {
         let handle = match rx.next_event().unwrap().unwrap() {
             StreamEvent::ValueDeclared(name, handle) => {
                 assert_eq!("My ADT", name);
+                handle
+            }
+
+            _ => panic!("Declaration not received"),
+        };
+
+        if let StreamEvent::ValueUpdated(vu) = rx.next_event().unwrap().unwrap() {
+            assert_eq!(handle, vu.dec_handle);
+            assert_eq!(value_0, vu.value);
+        } else {
+            panic!("Update not received");
+        }
+
+        if let StreamEvent::ValueUpdated(vu) = rx.next_event().unwrap().unwrap() {
+            assert_eq!(handle, vu.dec_handle);
+            assert_eq!(value_1, vu.value);
+        } else {
+            panic!("Update not received");
+        }
+
+        assert!(rx.next_event().unwrap().is_none());
+    }
+
+    #[test]
+    fn groups() {
+        let stream: Vec<u8> = Vec::new();
+        let mut tx = Stream::new(stream);
+
+        let group = vec![
+            Declaration {
+                name: "float".to_string(),
+                dec: Dec::F32,
+            },
+            Declaration {
+                name: "index".to_string(),
+                dec: Dec::U16,
+            },
+            Declaration {
+                name: "rec".to_string(),
+                dec: Dec::Record(vec![
+                    ("a".to_string(), Dec::I16),
+                    ("b".to_string(), Dec::I32),
+                ]),
+            },
+        ];
+
+        let dec_handle = tx
+            .declare("My Group".to_string(), Dec::Group(group))
+            .unwrap();
+
+        let value_0 = Value::Group(vec![
+            Value::F32(1.0),
+            Value::U16(123),
+            Value::Record(vec![Value::I16(-12), Value::I32(-1234)]),
+        ]);
+
+        let value_1 = Value::Group(vec![
+            Value::F32(-1238.22),
+            Value::U16(3),
+            Value::Record(vec![Value::I16(12), Value::I32(1234)]),
+        ]);
+
+        tx.update(dec_handle, value_0.clone()).unwrap();
+        tx.update(dec_handle, value_1.clone()).unwrap();
+
+        let mut rx = Stream::new(tx.stream.as_slice());
+
+        let handle = match rx.next_event().unwrap().unwrap() {
+            StreamEvent::ValueDeclared(name, handle) => {
+                assert_eq!("My Group", name);
                 handle
             }
 
