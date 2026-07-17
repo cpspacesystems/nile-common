@@ -937,7 +937,7 @@ impl Error for StreamError {}
 mod tests {
     use crate::{
         log::{self, Target},
-        stream::raw::{self, Dec, Stream, StreamEvent, Value},
+        stream::raw::{self, Dec, Declaration, Stream, StreamEvent, Value},
     };
     use std::{
         collections::HashMap,
@@ -949,18 +949,18 @@ mod tests {
         let stream: Vec<u8> = Vec::new();
         let mut tx = Stream::new(stream);
 
-        let dec_handle = tx.declare("My Float".to_string(), raw::Dec::F32).unwrap();
+        let dec_handle = tx.declare("My Float".to_string(), Dec::F32).unwrap();
 
-        let value_set = raw::Value::F32(12.3);
+        let value_set = Value::F32(12.3);
         tx.update(dec_handle, value_set.clone()).unwrap();
 
         let stream = tx.stream;
         let mut rx = Stream::new(stream.as_slice());
 
-        if let Some(raw::StreamEvent::ValueDeclared(name, handle)) = rx.next_event().unwrap() {
+        if let Some(StreamEvent::ValueDeclared(name, handle)) = rx.next_event().unwrap() {
             assert_eq!("My Float", &name);
 
-            if let Some(raw::StreamEvent::ValueUpdated(value_update)) = rx.next_event().unwrap() {
+            if let Some(StreamEvent::ValueUpdated(value_update)) = rx.next_event().unwrap() {
                 assert_eq!(handle, value_update.dec_handle);
                 assert_eq!(value_set, value_update.value);
             } else {
@@ -1002,13 +1002,13 @@ mod tests {
         ]);
 
         let dec_handle = tx
-            .declare("My Enum".to_string(), raw::Dec::Enumeration(variants))
+            .declare("My Enum".to_string(), Dec::Enumeration(variants))
             .unwrap();
 
-        let value_set_0 = raw::Value::Enumeration(-1);
+        let value_set_0 = Value::Enumeration(-1);
         tx.update(dec_handle, value_set_0.clone()).unwrap();
 
-        let value_set_1 = raw::Value::Enumeration(2);
+        let value_set_1 = Value::Enumeration(2);
         tx.update(dec_handle, value_set_1.clone()).unwrap();
 
         let stream = tx.stream;
@@ -1045,18 +1045,15 @@ mod tests {
         let stream: Vec<u8> = Vec::new();
         let mut tx = Stream::new(stream);
 
-        let fields = vec![
-            ("x".to_string(), raw::Dec::F32),
-            ("y".to_string(), raw::Dec::F32),
-        ];
+        let fields = vec![("x".to_string(), Dec::F32), ("y".to_string(), Dec::F32)];
         let dec_handle = tx
-            .declare("My Record".to_string(), raw::Dec::Record(fields))
+            .declare("My Record".to_string(), Dec::Record(fields))
             .unwrap();
 
-        let value_0 = raw::Value::Record(vec![raw::Value::F32(1.0), raw::Value::F32(-1.0)]);
+        let value_0 = Value::Record(vec![Value::F32(1.0), Value::F32(-1.0)]);
         tx.update(dec_handle, value_0.clone()).unwrap();
 
-        let value_1 = raw::Value::Record(vec![raw::Value::F32(3.0), raw::Value::F32(-1.5)]);
+        let value_1 = Value::Record(vec![Value::F32(3.0), Value::F32(-1.5)]);
         tx.update(dec_handle, value_1.clone()).unwrap();
 
         let stream = tx.stream.as_slice();
@@ -1096,18 +1093,18 @@ mod tests {
         let variants = HashMap::from([
             (
                 0,
-                raw::Declaration {
+                Declaration {
                     name: "One".to_string(),
-                    dec: raw::Dec::F64,
+                    dec: Dec::F64,
                 },
             ),
             (
                 -1,
-                raw::Declaration {
+                Declaration {
                     name: "Two".to_string(),
-                    dec: raw::Dec::Record(vec![
-                        ("x".to_string(), raw::Dec::U16),
-                        ("y".to_string(), raw::Dec::U16),
+                    dec: Dec::Record(vec![
+                        ("x".to_string(), Dec::U16),
+                        ("y".to_string(), Dec::U16),
                     ]),
                 },
             ),
@@ -1117,17 +1114,14 @@ mod tests {
             .declare("My ADT".to_string(), raw::Dec::ADT(variants))
             .unwrap();
 
-        let value_0 = raw::Value::ADT(
+        let value_0 = Value::ADT(
             -1,
-            Box::new(raw::Value::Record(vec![
-                raw::Value::U16(1),
-                raw::Value::U16(9283),
-            ])),
+            Box::new(Value::Record(vec![Value::U16(1), Value::U16(9283)])),
         );
 
         tx.update(dec_handle, value_0.clone()).unwrap();
 
-        let value_1 = raw::Value::ADT(0, Box::new(raw::Value::F64(3.1415)));
+        let value_1 = Value::ADT(0, Box::new(Value::F64(3.1415)));
 
         tx.update(dec_handle, value_1.clone()).unwrap();
 
