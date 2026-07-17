@@ -166,9 +166,9 @@ impl Display for ByteUnit {
 
 impl Display for ByteQuantity {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        const BASE: usize = 1024;
+        const BASE: f64 = 1024f64;
         let mut exp = 0;
-        let mut n = self.0;
+        let mut n = self.0 as f64;
 
         while n > BASE && exp < ByteUnit::MAX as _ {
             n /= BASE;
@@ -181,9 +181,21 @@ impl Display for ByteQuantity {
             .unwrap_or_default()
             .saturating_sub(4) as usize;
 
+        let precision = match exp {
+            0 => 0,
+            _ => 2,
+        };
+
         match ByteUnit::from_exponent(exp) {
-            Some(unit) => write!(f, "{:>width$} {}", n, unit, width = w),
-            None => write!(f, "{:>width$} {}", self.0, ByteUnit::Bytes, width = w),
+            Some(unit) => write!(f, "{:>width$.n$} {}", n, unit, width = w, n = precision),
+            None => write!(
+                f,
+                "{:>width$.n$} {}",
+                self.0,
+                ByteUnit::Bytes,
+                width = w,
+                n = precision
+            ),
         }
     }
 }
