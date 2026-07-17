@@ -323,7 +323,9 @@ where
             }
 
             Err(StreamError::IOError(e)) => {
-                if e.kind() == io::ErrorKind::ConnectionReset {
+                if e.kind() == io::ErrorKind::ConnectionReset
+                    || e.kind() == io::ErrorKind::ConnectionAborted
+                {
                     info!(&tag, "Client disconnected");
                     break;
                 }
