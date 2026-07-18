@@ -54,7 +54,7 @@ impl MonoTime {
         self.0 / 1000
     }
 
-    /// Gets the absolute difference between the two [`MonoTime`]s in nanoseconds.
+    /// Gets the absolute difference between the two [`MonoTime`]s.
     ///
     /// [`MonoTime`]: MonoTime
     #[inline]
@@ -62,7 +62,7 @@ impl MonoTime {
         Duration::from_nanos(self.0.max(other.0) - self.0.min(other.0))
     }
 
-    /// Get the time since this [`MonoTime`] in nanoseconds.
+    /// Get the time since this [`MonoTime`].
     ///
     /// [`MonoTime`]: MonoTime
     #[inline]
