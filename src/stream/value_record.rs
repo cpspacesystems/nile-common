@@ -25,6 +25,7 @@ struct MeasuredValue<const N: usize> {
     value: Value,
     last_time: MonoTime,
     stat: Stat<N, Duration>,
+    total_updates: u64,
 }
 
 impl<const N: usize> ValueRecord<N> {
@@ -49,6 +50,7 @@ impl<const N: usize> ValueRecord<N> {
 
             entry.value = update.value;
             entry.last_time = update.timestamp;
+            entry.total_updates += 1;
             return;
         }
 
@@ -56,6 +58,7 @@ impl<const N: usize> ValueRecord<N> {
             value: update.value,
             last_time: update.timestamp,
             stat: Stat::new(),
+            total_updates: 1,
         };
 
         let _ = self.values.insert(update.dec_handle, mv);
@@ -83,5 +86,9 @@ impl<const N: usize> ValueRecord<N> {
     /// [`ValueUpdate`]: ValueUpdate
     pub fn period_max(&self, handle: DecHandle) -> Option<&Duration> {
         self.values.get(&handle).and_then(|mv| mv.stat.window_max())
+    }
+
+    pub fn total_updates(&self, handle: DecHandle) -> Option<u64> {
+        self.values.get(&handle).map(|mv| mv.total_updates)
     }
 }
