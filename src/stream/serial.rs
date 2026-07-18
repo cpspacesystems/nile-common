@@ -2,7 +2,7 @@
 //! format, just the way basic types/objects should be serialized in isolation.
 
 use crate::buffer_queue::BufferQueue;
-use std::{collections::HashMap, error::Error, fmt::Display, hash::Hash};
+use std::{borrow::Cow, collections::HashMap, error::Error, fmt::Display, hash::Hash};
 
 /// Inverse of [`Serialize`], parse through bytes to produce a value.
 ///
@@ -160,7 +160,11 @@ impl Deserialize for String {
     fn deserialize(buf: &mut BufferQueue<u8>) -> Result<Self, SerialError> {
         let len = u32::deserialize(buf)?;
         let utf8_bytes = buf.look(len as _).ok_or(SerialError::UnexpectedEnd)?;
-        Ok(String::from_utf8_lossy_owned(utf8_bytes))
+
+        match utf8_bytes {
+            Cow::Borrowed(slice) => Ok(String::from_utf8_lossy(slice).into_owned()),
+            Cow::Owned(vec) => Ok(String::from_utf8_lossy_owned(vec)),
+        }
     }
 }
 

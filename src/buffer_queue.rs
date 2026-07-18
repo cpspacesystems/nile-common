@@ -5,7 +5,7 @@
 //! inefficiant. While yes, it prevents us from using a double buffer system for rollbacks, it
 //! leaves room for improvement. Activity for a (less busy) rainy day ig.
 
-use std::collections::VecDeque;
+use std::{borrow::Cow, collections::VecDeque};
 
 /// A queue-like type for buffers of elements which are frequently appended to the back and removed
 /// from the front in chunks. This type works by first copying items out and advancing a cursor,
@@ -105,7 +105,13 @@ where
     ///
     /// [`BufferQueue`]: BufferQueue
     /// [`clip`]: BufferQueue::clip
-    pub fn look(&mut self, len: usize) -> Option<Vec<T>> {
+    pub fn look<'s>(&'s mut self, len: usize) -> Option<Cow<'s, [T]>> {
+        let first = &self.queue.get(self.buffer_cursor)?[self.byte_cursor..];
+
+        if first.len() < len {
+            return Some(Cow::Borrowed(first));
+        }
+
         let mut buf = Vec::with_capacity(len);
         buf.append(&mut self.queue.get(self.buffer_cursor)?[self.byte_cursor..].to_vec());
 
@@ -125,6 +131,6 @@ where
             self.byte_cursor = self.queue.get(self.buffer_cursor)?.len() - excess;
         }
 
-        Some(buf)
+        Some(Cow::Owned(buf))
     }
 }
