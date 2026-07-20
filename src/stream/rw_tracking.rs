@@ -110,14 +110,14 @@ where
 /// on the magnitude of the rate.
 ///
 /// [`Display`]: Display
-#[derive(Debug, PartialEq, PartialOrd, Clone, Copy)]
+#[derive(Debug, PartialEq, PartialOrd, Clone, Copy, Default)]
 pub struct ByteRate(f64);
 
 /// A quantity of bytes. The [`Display`] implementation chooses a display unit based on the
 /// magnitude of the quantity.
 ///
 /// [`Display`]: Display
-#[derive(Debug, PartialEq, Eq, PartialOrd, Ord, Clone, Copy)]
+#[derive(Debug, PartialEq, Eq, PartialOrd, Ord, Clone, Copy, Default)]
 pub struct ByteQuantity(usize);
 
 /// Units for bytes (base of 1024, not 1000). The value of the variants is the exponent to raise

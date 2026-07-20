@@ -161,10 +161,10 @@ impl Deserialize for String {
         let len = u32::deserialize(buf)?;
         let utf8_bytes = buf.look(len as _).ok_or(SerialError::UnexpectedEnd)?;
 
-        match utf8_bytes {
-            Cow::Borrowed(slice) => Ok(String::from_utf8_lossy(slice).into_owned()),
-            Cow::Owned(vec) => Ok(String::from_utf8_lossy_owned(vec)),
-        }
+        Ok(match utf8_bytes {
+            Cow::Borrowed(b) => String::from_utf8_lossy(b).into_owned(),
+            Cow::Owned(v) => String::from_utf8_lossy_owned(v),
+        })
     }
 }
 
@@ -191,10 +191,6 @@ macro_rules! impl_deserialize_primitive {
     ($prim:ty) => {
         impl Deserialize for $prim {
             fn deserialize(buf: &mut BufferQueue<u8>) -> Result<Self, SerialError> {
-                if buf.len() < std::mem::size_of::<$prim>() {
-                    return Err(SerialError::UnexpectedEnd);
-                }
-
                 let subslice = buf
                     .look(std::mem::size_of::<$prim>())
                     .ok_or(SerialError::UnexpectedEnd)?;

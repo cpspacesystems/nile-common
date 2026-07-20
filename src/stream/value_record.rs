@@ -8,14 +8,14 @@ use crate::{
     stream::raw::{DecHandle, Value, ValueUpdate},
     time::MonoTime,
 };
-use std::{collections::HashMap, time::Duration};
+use std::{collections::BTreeMap, time::Duration};
 
 /// A record of values, recreated from [`ValueUpdate`]s, which tracks extra information about sample
 /// rates.
 ///
 /// [`ValueUpdate`]: ValueUpdate
 pub struct ValueRecord<const N: usize> {
-    values: HashMap<DecHandle, MeasuredValue<N>>,
+    values: BTreeMap<DecHandle, MeasuredValue<N>>,
 }
 
 /// A singular entry in a [`ValueRecord`].
@@ -34,7 +34,7 @@ impl<const N: usize> ValueRecord<N> {
     /// [`ValueRecord`]: ValueRecord
     pub fn new() -> ValueRecord<N> {
         ValueRecord {
-            values: HashMap::new(),
+            values: BTreeMap::new(),
         }
     }
 

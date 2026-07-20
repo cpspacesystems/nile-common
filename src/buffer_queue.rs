@@ -51,13 +51,6 @@ where
         }
     }
 
-    /// Get the _total_ length of the [`BufferQueue`].
-    ///
-    /// [`BufferQueue`]: BufferQueue
-    pub fn len(&self) -> usize {
-        self.len
-    }
-
     /// "stitch" a new "patch" into the [`BufferQueue`], appending the new elements to the back. The
     /// given [`Vec`] will not be modified to copied, and is instead placed as is in the internal
     /// [`VecDeque`] as an element.
@@ -106,31 +99,43 @@ where
     /// [`BufferQueue`]: BufferQueue
     /// [`clip`]: BufferQueue::clip
     pub fn look<'s>(&'s mut self, len: usize) -> Option<Cow<'s, [T]>> {
-        let first = &self.queue.get(self.buffer_cursor)?[self.byte_cursor..];
-
-        if first.len() < len {
-            return Some(Cow::Borrowed(first));
-        }
-
-        let mut buf = Vec::with_capacity(len);
-        buf.append(&mut self.queue.get(self.buffer_cursor)?[self.byte_cursor..].to_vec());
+        let mut buf = Cow::Borrowed(&self.queue.get(self.buffer_cursor)?[self.byte_cursor..]);
+        // let mut buf = Vec::with_capacity(len);
+        // buf.append(&mut self.queue.get(self.buffer_cursor)?[self.byte_cursor..].to_vec());
 
         self.byte_cursor = 0;
         self.buffer_cursor += 1;
 
-        while buf.len() < len {
-            buf.append(&mut self.queue.get(self.buffer_cursor)?.to_vec());
-            self.buffer_cursor += 1;
+        if buf.len() < len {
+            let mut owned = Vec::with_capacity(len);
+            owned.append(&mut buf.into_owned());
+
+            while owned.len() < len {
+                owned.append(&mut self.queue.get(self.buffer_cursor)?.to_vec());
+                self.buffer_cursor += 1;
+            }
+
+            buf = Cow::Owned(owned);
         }
 
         let excess = buf.len() - len;
 
         if excess > 0 {
-            buf.truncate(len);
+            match buf {
+                Cow::Borrowed(b) => {
+                    buf = Cow::Borrowed(&b[..len]);
+                }
+
+                Cow::Owned(mut v) => {
+                    v.truncate(len);
+                    buf = Cow::Owned(v);
+                }
+            }
+
             self.buffer_cursor -= 1;
             self.byte_cursor = self.queue.get(self.buffer_cursor)?.len() - excess;
         }
 
-        Some(Cow::Owned(buf))
+        Some(buf)
     }
 }

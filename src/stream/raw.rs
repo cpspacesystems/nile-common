@@ -152,10 +152,10 @@ impl<R> Stream<R>
 where
     R: Read,
 {
-    /// Deserialize the next event off the [`Stream`]. This function will receive new bytes and
-    /// deserialize [`StreamEvent`]s from them.
+    /// Deserialize the next event off the [`Stream`]. This function will receive new bytes when
+    /// needed and deserialize [`StreamEvent`]s from them.
     ///
-    /// Error are never mundane, if ever there are not enough bytes to deserialize an event this
+    /// Errors are never mundane, if ever there are not enough bytes to deserialize an event this
     /// function will return [`None`], all [`Err`] variants should be treated as critical/fatal
     /// errors.
     ///
@@ -164,8 +164,17 @@ where
     /// [`None`]: Option::None
     /// [`Err`]: Result::Err
     pub fn next_event(&mut self) -> Result<Option<StreamEvent<'static>>, StreamError> {
-        self.recv().map_err(|e| StreamError::IOError(e))?;
+        match self.deserialize_event() {
+            Ok(None) => {
+                self.recv()?;
+                self.deserialize_event()
+            }
 
+            event => event,
+        }
+    }
+
+    pub fn deserialize_event(&mut self) -> Result<Option<StreamEvent<'static>>, StreamError> {
         match deserialize_stream_object(&self.dec_map, &mut self.buffer) {
             // Handle the singular "mundane" error and turn it into a non-error return value,
             // rolling back the buffer so that the next event will be parsed from the same position
@@ -203,10 +212,10 @@ where
     }
 
     /// Size of chunks received over the stream.
-    const STREAM_READ_LEN: usize = 2048;
+    const STREAM_READ_LEN: usize = 512;
 
     /// Receive bytes over the stream and append them to the buffer.
-    fn recv(&mut self) -> io::Result<()> {
+    pub fn recv(&mut self) -> io::Result<()> {
         let mut buf = vec![0u8; Self::STREAM_READ_LEN];
 
         let len = match self.stream.read(&mut buf) {
@@ -286,7 +295,7 @@ where
     /// [`StreamObject`]: StreamObject
     pub(crate) fn send_object(&mut self, object: &StreamObject) -> Result<(), StreamError> {
         let buf = object.serialize();
-        self.stream.write(&buf)?;
+        self.stream.write_all(&buf)?;
         self.stream.flush()?;
         Ok(())
     }
@@ -352,12 +361,14 @@ impl DecMap {
     /// [`DecMap`]: DecMap
     /// [`DecHandle`]: DecHandle
     /// [`get`]: DecMap::get
+    #[inline]
     fn add(&mut self, dec: Declaration) -> Result<DecHandle, RemapError> {
         let remap_key = self.0.insert(&dec.name, dec.dec)?;
         Ok(DecHandle(remap_key))
     }
 
     /// Remove an entry if it exists.
+    #[inline]
     fn remove(&mut self, DecHandle(remap_key): DecHandle) {
         self.0.remove(&remap_key);
     }
@@ -367,6 +378,7 @@ impl DecMap {
     /// [`Dec`]: Dec
     /// [`DecHandl`]: DecHandle
     /// [`Declaration`]: Declaration
+    #[inline]
     fn get(&self, DecHandle(remap_key): DecHandle) -> Option<&Dec> {
         self.0.get(&remap_key)
     }
@@ -518,7 +530,7 @@ pub struct ValueUpdate {
 ///
 /// [`Dec`]: Dec
 /// [`Stream`]: Stream
-#[derive(Debug, PartialEq, Eq, Clone, Copy, Hash)]
+#[derive(Debug, PartialEq, Eq, PartialOrd, Ord, Clone, Copy, Hash)]
 pub struct DecHandle(u32);
 
 impl Display for DecHandle {

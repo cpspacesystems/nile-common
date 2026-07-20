@@ -140,7 +140,7 @@ impl StreamServer {
                 if sender.is_disconnected() {
                     senders.remove(i);
                 } else {
-                    warning!(TAG, "Channel failed to send by is not disconnected!");
+                    warning!(TAG, "Channel failed to send and is not disconnected!");
                 }
             }
         }

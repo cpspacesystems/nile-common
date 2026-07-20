@@ -6,7 +6,7 @@
 //! or anything which affects the values of hashing or how collisions would be handled, a breaking
 //! change.
 
-use std::{collections::HashMap, error::Error, fmt::Display};
+use std::{collections::BTreeMap, error::Error, fmt::Display};
 
 /// A map type with a known and guaranteed implementation using FNV-1a, with immutable elements once
 /// inserted into the map. Keys rely on the [`MapKey`] trait rather than [`Hash`]. Access to
@@ -22,7 +22,8 @@ use std::{collections::HashMap, error::Error, fmt::Display};
 /// [`Hash`] std::hash::Hash
 #[derive(Debug, Clone)]
 pub struct Remap<V> {
-    map: HashMap<u32, V>,
+    // map: HashMap<u32, V>,
+    map: BTreeMap<u32, V>,
 }
 
 impl<V> Remap<V>
@@ -34,7 +35,7 @@ where
     /// [`Remap`]: Remap
     pub fn new() -> Remap<V> {
         Remap {
-            map: HashMap::new(),
+            map: BTreeMap::new(),
         }
     }
 
@@ -69,6 +70,7 @@ where
     }
 
     /// Remove a key-value pair if it exists.
+    #[inline]
     pub fn remove(&mut self, remapped_key: &u32) {
         let _ = self.map.remove(remapped_key);
     }
@@ -76,6 +78,7 @@ where
     /// Get an element from the [`Remap`] by its remapped key, if it exists.
     ///
     /// [`Remap`]: Remap
+    #[inline]
     pub fn get(&self, remapped_key: &u32) -> Option<&V> {
         self.map.get(remapped_key)
     }
@@ -111,12 +114,14 @@ pub trait MapKey {
     /// care.
     ///
     /// [`hash_bytes`]: MapKey::hash_bytes
+    #[inline]
     fn hash_key(&self) -> u32 {
         compute_hash(self.hash_bytes())
     }
 }
 
 impl MapKey for String {
+    #[inline]
     fn hash_bytes(&self) -> &[u8] {
         self.as_bytes()
     }
