@@ -97,7 +97,7 @@ fn compute_hash(data: &[u8]) -> u32 {
     // 'https://en.wikipedia.org/wiki/Non-cryptographic_hash_function'
 
     data.into_iter().fold(FNV_OFFSET_BASIS, |acc, i| {
-        (acc.wrapping_pow(*i as u32)).wrapping_mul(FNV_PRIME)
+        (acc ^ *i as u32).wrapping_mul(FNV_PRIME)
     })
 }
 
