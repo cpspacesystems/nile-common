@@ -113,7 +113,14 @@ impl<T> Stream<T> {
         name: String,
         format: Dec,
     ) -> Result<(StreamObject<'static>, DecHandle), StreamError> {
-        let declaration = Declaration { name, dec: format };
+        let now = MonoTime::now()?;
+
+        let declaration = Declaration {
+            timestamp: now,
+            name,
+            dec: format,
+        };
+
         let dec_handle = self.dec_map.add(declaration.clone())?;
         Ok((StreamObject::Declaration(declaration), dec_handle))
     }
@@ -433,6 +440,7 @@ impl TryFrom<u8> for StreamObjectTag {
 /// [`Value`]: Value
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Declaration {
+    timestamp: MonoTime,
     name: String,
     dec: Dec,
 }
@@ -535,7 +543,8 @@ pub struct DecHandle(u32);
 
 impl Display for DecHandle {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "{:#08X}", self.0)
+        // write!(f, "{:#08X}", self.0)
+        write!(f, "{}", self.0)
     }
 }
 
@@ -725,7 +734,8 @@ impl<'m> Serialize for StreamObject<'m> {
 
 impl Serialize for Declaration {
     fn serialize(&self) -> Vec<u8> {
-        let mut buf = self.name.serialize();
+        let mut buf = self.timestamp.serialize();
+        buf.append(&mut self.name.serialize());
         buf.append(&mut self.dec.serialize());
         buf
     }
@@ -733,9 +743,15 @@ impl Serialize for Declaration {
 
 impl Deserialize for Declaration {
     fn deserialize(buf: &mut BufferQueue<u8>) -> Result<Self, SerialError> {
+        let timestamp = MonoTime::deserialize(buf)?;
         let name = String::deserialize(buf)?;
         let dec = Dec::deserialize(buf)?;
-        Ok(Declaration { name, dec })
+
+        Ok(Declaration {
+            timestamp,
+            name,
+            dec,
+        })
     }
 }
 
@@ -950,6 +966,7 @@ mod tests {
     use crate::{
         log::{self, Target},
         stream::raw::{self, Dec, Declaration, Stream, StreamEvent, Value},
+        time::MonoTime,
     };
     use std::{
         collections::HashMap,
@@ -1106,6 +1123,7 @@ mod tests {
             (
                 0,
                 Declaration {
+                    timestamp: MonoTime::now().unwrap(),
                     name: "One".to_string(),
                     dec: Dec::F64,
                 },
@@ -1113,6 +1131,7 @@ mod tests {
             (
                 -1,
                 Declaration {
+                    timestamp: MonoTime::now().unwrap(),
                     name: "Two".to_string(),
                     dec: Dec::Record(vec![
                         ("x".to_string(), Dec::U16),
