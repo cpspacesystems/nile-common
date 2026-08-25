@@ -6,7 +6,7 @@
 //! or anything which affects the values of hashing or how collisions would be handled, a breaking
 //! change.
 
-use std::{collections::BTreeMap, error::Error, fmt::Display};
+use std::{collections::HashMap, error::Error, fmt::Display};
 
 /// A map type with a known and guaranteed implementation using FNV-1a, with immutable elements once
 /// inserted into the map. Keys rely on the [`MapKey`] trait rather than [`Hash`]. Access to
@@ -22,8 +22,8 @@ use std::{collections::BTreeMap, error::Error, fmt::Display};
 /// [`Hash`] std::hash::Hash
 #[derive(Debug, Clone)]
 pub struct Remap<V> {
-    // map: HashMap<u32, V>,
-    map: BTreeMap<u32, V>,
+    map: HashMap<u32, V>,
+    // map: BTreeMap<u32, V>,
 }
 
 impl<V> Remap<V>
@@ -35,7 +35,7 @@ where
     /// [`Remap`]: Remap
     pub fn new() -> Remap<V> {
         Remap {
-            map: BTreeMap::new(),
+            map: HashMap::new(),
         }
     }
 
