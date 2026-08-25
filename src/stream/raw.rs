@@ -20,6 +20,8 @@ use std::{
     sync::{Arc, RwLock},
 };
 
+const TAG: &'static str = "Stream Raw";
+
 /// A stream of values and their formats over a byte-readable device or similar. The [`log::Target`]
 /// implementation for this type is not directly on it and instead on a [`SyncStream`] type alias.
 ///
@@ -147,11 +149,67 @@ impl<T> Stream<T> {
         dec_handle: DecHandle,
         value: Value,
     ) -> Result<StreamObject<'static>, StreamError> {
+        #[cfg(debug_assertions)]
+        {
+            if let Some(dec) = self.dec_map.get(dec_handle) {
+                if !does_psuedo_type_check(&value, dec) {
+                    error!(TAG, "Type check failed!");
+                    error!(TAG, "\tType:  {:#?}", dec);
+                    error!(TAG, "\tValue: {:#?}", value);
+                }
+            } else {
+                error!(TAG, "No dec for handle {}!", dec_handle);
+            }
+        }
+
         Ok(StreamObject::ValueUpdate(ValueUpdate {
             timestamp: MonoTime::now()?,
             dec_handle,
             value,
         }))
+    }
+}
+
+/// "Type-check" a [`Value`] against a given [`Dec`] (type/format).
+///
+/// [`Value`]: Value
+/// [`Dec`]: Dec
+#[cfg(debug_assertions)]
+fn does_psuedo_type_check(value: &Value, dec: &Dec) -> bool {
+    match (value, dec) {
+        (Value::F32(_), Dec::F32) => true,
+        (Value::F64(_), Dec::F64) => true,
+        (Value::I16(_), Dec::I16) => true,
+        (Value::I32(_), Dec::I32) => true,
+        (Value::I64(_), Dec::I64) => true,
+        (Value::U16(_), Dec::U16) => true,
+        (Value::U32(_), Dec::U32) => true,
+        (Value::U64(_), Dec::U64) => true,
+
+        (Value::Enumeration(i), Dec::Enumeration(map)) => map.contains_key(i),
+
+        (Value::Record(field_vals), Dec::Record(fields)) => {
+            field_vals.len() == fields.len()
+                && field_vals
+                    .iter()
+                    .zip(fields.iter())
+                    .all(|(v, t)| does_psuedo_type_check(v, &t.1))
+        }
+
+        (Value::ADT(idx, val), Dec::ADT(variants)) => match variants.get(idx) {
+            Some(inner_dec) => does_psuedo_type_check(val, &inner_dec.dec),
+            None => false,
+        },
+
+        (Value::Group(vals), Dec::Group(decs)) => {
+            vals.len() == decs.len()
+                && vals
+                    .iter()
+                    .zip(decs.iter())
+                    .all(|(v, t)| does_psuedo_type_check(v, &t.1))
+        }
+
+        _ => false,
     }
 }
 
