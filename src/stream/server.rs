@@ -4,6 +4,7 @@
 use crate::{
     log,
     stream::raw::{self, Dec, DecHandle, Stream, StreamError, StreamObject, Value},
+    time,
 };
 use std::{
     io::{self, Read, Write},
@@ -16,6 +17,8 @@ use std::{
 const TAG: &'static str = "Stream Server";
 
 const TCP_TIMEOUT: Duration = Duration::from_millis(10);
+const MAX_PENDING_OBJS: Option<u16> = Some(16);
+const RECV_PERIOD: Duration = Duration::from_millis(10);
 
 /// A server which hosts a one way stream, in which it may publish stream events to many clients.
 /// This server accepts TCP connections over the address it is created with. Pings from clients are
@@ -246,7 +249,7 @@ fn spawn_handler(
     stream.set_read_timeout(Some(TCP_TIMEOUT))?;
     stream.set_write_timeout(Some(TCP_TIMEOUT))?;
 
-    let mut stream = Stream::new(stream);
+    let mut stream = Stream::new(stream).with_max_pending(MAX_PENDING_OBJS);
 
     if let Ok(pre) = prelude.read() {
         for obj in pre.iter() {
@@ -276,6 +279,15 @@ where
     T: Write + Read,
 {
     info!(&tag, "Connected to client {}", tag);
+
+    let mut last_recv = match time::MonoTime::now() {
+        Err(e) => {
+            critical!(&tag, "Could not get time: {}! Exiting ...", e);
+            return;
+        }
+
+        Ok(t) => t,
+    };
 
     loop {
         match rx.try_recv() {
@@ -309,36 +321,47 @@ where
             }
         }
 
-        match stream.next_event() {
-            Ok(None) => {}
+        if last_recv.since().unwrap_or_default() >= RECV_PERIOD {
+            match stream.next_event() {
+                Ok(None) => {}
 
-            Ok(Some(raw::StreamEvent::Ping(time))) => {
-                if let Err(e) = stream.send_object(&raw::StreamObject::Ping(time)) {
-                    error!(&tag, "Failed to ping back client: {}", e);
+                Ok(Some(raw::StreamEvent::Ping(time))) => {
+                    if let Err(e) = stream.send_object(&raw::StreamObject::Ping(time)) {
+                        error!(&tag, "Failed to ping back client: {}", e);
+                    }
                 }
-            }
 
-            Ok(Some(_)) => {
-                warning!(&tag, "Client tried to send an event, it will be ignored",);
-            }
+                Ok(Some(_)) => {
+                    warning!(&tag, "Client tried to send an event, it will be ignored",);
+                }
 
-            Err(StreamError::IOError(e)) => {
-                if e.kind() == io::ErrorKind::ConnectionReset
-                    || e.kind() == io::ErrorKind::ConnectionAborted
-                {
-                    info!(&tag, "Client disconnected");
+                Err(StreamError::IOError(e)) => {
+                    if e.kind() == io::ErrorKind::ConnectionReset
+                        || e.kind() == io::ErrorKind::ConnectionAborted
+                    {
+                        info!(&tag, "Client disconnected");
+                        break;
+                    }
+
+                    error!(&tag, "I/O Error reading stream: {}", e)
+                }
+
+                Err(e) => {
+                    // We could probably continue here but something about the client state is clearly
+                    // wrong so it would be best not to
+                    critical!(&tag, "Malformed data on client stream: {}!", e);
                     break;
                 }
-
-                error!(&tag, "I/O Error reading stream: {}", e)
             }
 
-            Err(e) => {
-                // We could probably continue here but something about the client state is clearly
-                // wrong so it would be best not to
-                critical!(&tag, "Malformed data on client stream: {}!", e);
-                break;
-            }
+            last_recv = match time::MonoTime::now() {
+                Err(e) => {
+                    critical!(&tag, "Could not get time: {}! Exiting ...", e);
+                    return;
+                }
+
+                Ok(t) => t,
+            };
         }
     }
 

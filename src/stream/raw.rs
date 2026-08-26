@@ -32,6 +32,11 @@ pub struct Stream<T> {
     dec_map: DecMap,
     buffer: BufferQueue<u8>,
     stream: T,
+
+    pending: u16,
+    max_pending: Option<u16>,
+
+    not_acknowledged: u16,
 }
 
 /// [`Stream`] wrapped in sync structures.
@@ -94,6 +99,33 @@ impl<T> Stream<T> {
             dec_map: DecMap::new(),
             buffer: BufferQueue::new(),
             stream,
+
+            pending: 0,
+            max_pending: None,
+
+            not_acknowledged: 0,
+        }
+    }
+
+    /// Create a new [`Stream`] with the maximum pending stream object quantity given. The
+    /// [`Stream`] will not send new top level objects if the pending number of objects is at or
+    /// above this quantity.
+    ///
+    /// [`Stream`]: Stream
+    pub fn with_max_pending(self, max_pending: Option<u16>) -> Self {
+        Self {
+            max_pending,
+            ..self
+        }
+    }
+
+    /// True if the [`Stream`] is waiting for the peer to acknowledge prior stream objects.
+    ///
+    /// [`Stream`]: Stream
+    pub fn waiting_for_ack(&self) -> bool {
+        match self.max_pending {
+            Some(max) => self.pending >= max,
+            None => false,
         }
     }
 
@@ -229,6 +261,14 @@ where
     /// [`None`]: Option::None
     /// [`Err`]: Result::Err
     pub fn next_event(&mut self) -> Result<Option<StreamEvent<'static>>, StreamError> {
+        if self.buffer.len() == 0 {
+            self.recv()?;
+
+            if self.buffer.len() == 0 {
+                return Ok(None);
+            }
+        }
+
         match self.deserialize_event() {
             Ok(None) => {
                 self.recv()?;
@@ -250,29 +290,34 @@ where
 
             Err(err) => Err(err),
 
-            Ok(object) => Ok(Some({
+            Ok(object) => Ok({
                 self.buffer.clip();
 
                 match object {
-                    StreamObject::Declaration(declaration) => StreamEvent::ValueDeclared(
+                    StreamObject::Declaration(declaration) => Some(StreamEvent::ValueDeclared(
                         declaration.name.clone(),
                         self.dec_map.add(declaration)?,
-                    ),
+                    )),
 
                     StreamObject::Undeclaration(dec_handle) => {
                         self.dec_map.remove(dec_handle);
-                        StreamEvent::ValueUndeclared(dec_handle)
+                        Some(StreamEvent::ValueUndeclared(dec_handle))
                     }
 
                     StreamObject::ValueUpdate(value_update) => {
-                        StreamEvent::ValueUpdated(value_update)
+                        Some(StreamEvent::ValueUpdated(value_update))
                     }
 
-                    StreamObject::LogMessage(message) => StreamEvent::MessageLogged(message),
+                    StreamObject::Acknowledge => {
+                        self.pending -= 1;
+                        None
+                    }
 
-                    StreamObject::Ping(mt) => StreamEvent::Ping(mt),
+                    StreamObject::LogMessage(message) => Some(StreamEvent::MessageLogged(message)),
+
+                    StreamObject::Ping(mt) => Some(StreamEvent::Ping(mt)),
                 }
-            })),
+            }),
         }
     }
 
@@ -359,6 +404,15 @@ where
     /// [`Stream`]: Stream
     /// [`StreamObject`]: StreamObject
     pub(crate) fn send_object(&mut self, object: &StreamObject) -> Result<(), StreamError> {
+        if self.waiting_for_ack() {
+            return Err(StreamError::ReachedMaxPending);
+        }
+
+        if self.not_acknowledged > 0 {
+            self.not_acknowledged -= 1;
+            self.send_object(&StreamObject::Acknowledge)?;
+        }
+
         let buf = object.serialize();
         self.stream.write_all(&buf)?;
         self.stream.flush()?;
@@ -460,6 +514,7 @@ pub(crate) enum StreamObject<'m> {
     Undeclaration(DecHandle),
     ValueUpdate(ValueUpdate),
     LogMessage(log::Message<'m>),
+    Acknowledge,
     Ping(MonoTime),
 }
 
@@ -473,6 +528,7 @@ enum StreamObjectTag {
     Undeclaration = b'U',
     ValueUpdate = b'V',
     LogMessage = b'L',
+    Acknowledge = b'A',
     Ping = b'P',
 }
 
@@ -659,6 +715,8 @@ fn deserialize_stream_object(
             Ok(StreamObject::LogMessage(message))
         }
 
+        Ok(StreamObjectTag::Acknowledge) => Ok(StreamObject::Acknowledge),
+
         Ok(StreamObjectTag::Ping) => {
             let time = MonoTime::deserialize(buf)?;
             Ok(StreamObject::Ping(time))
@@ -779,6 +837,10 @@ impl<'m> Serialize for StreamObject<'m> {
                 let mut buf = vec![StreamObjectTag::LogMessage as u8];
                 buf.append(&mut message.serialize());
                 buf
+            }
+
+            StreamObject::Acknowledge => {
+                vec![StreamObjectTag::Acknowledge as u8]
             }
 
             StreamObject::Ping(mt) => {
@@ -963,6 +1025,11 @@ pub enum StreamError {
     /// Premature end to data, can likely retry once we get more.
     UnexpectedEnd,
 
+    /// To many pending acknowledgements for top level objects, this error is recoverable if we keep
+    /// polling for objects and retrying, since all we need is to wait for acknowledgement of those
+    /// earlier stream objects.
+    ReachedMaxPending,
+
     RemapError(RemapError),
 
     IOError(io::Error),
@@ -987,6 +1054,11 @@ impl Display for StreamError {
             StreamError::UnexpectedEnd => write!(
                 f,
                 "Buffer came to an unexpected end while data was still needed"
+            ),
+
+            StreamError::ReachedMaxPending => write!(
+                f,
+                "Maximum number of pending stream objects reached, should wait for acknowledgements"
             ),
 
             StreamError::RemapError(remap_error) => write!(f, "Remap Error: {remap_error}"),
