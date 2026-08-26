@@ -51,6 +51,11 @@ where
         }
     }
 
+    /// Get the length of the buffer.
+    pub fn len(&self) -> usize {
+        self.len
+    }
+
     /// "stitch" a new "patch" into the [`BufferQueue`], appending the new elements to the back. The
     /// given [`Vec`] will not be modified to copied, and is instead placed as is in the internal
     /// [`VecDeque`] as an element.
