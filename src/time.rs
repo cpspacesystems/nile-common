@@ -6,7 +6,7 @@ use std::{io, time::Duration};
 
 /// Convert nanoseconds to seconds.
 #[inline]
-pub const fn seconds(nsec: u64) -> f64 {
+const fn seconds(nsec: u64) -> f64 {
     nsec as f64 / 1_000_000_000f64
 }
 
