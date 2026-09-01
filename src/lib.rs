@@ -6,6 +6,7 @@
 mod log_macros;
 
 pub mod buffer_queue;
+pub mod command;
 pub mod log;
 pub mod remap;
 pub mod stat;
