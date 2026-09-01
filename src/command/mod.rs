@@ -65,11 +65,9 @@ pub trait Command: Sized {
     /// [`CommandData`]: CommandData
     fn data(&self) -> CommandData;
 
-    /// "parse" a loosely structured [`CommandData`] into the [`Command`], producing errors of the
-    /// type [`Command::Error`].
+    /// "parse" a loosely structured [`CommandData`] into the [`Command`],
     ///
     /// [`Command`]: Command
-    /// [`Command::Error`]: Command::Error
     /// [`CommandData`]: CommandData
     fn parse(data: CommandData) -> Result<Self, CommandParseError>;
 }
