@@ -80,17 +80,17 @@ pub struct CommandResponse {
     /// The time the [`Command`] was sent, sampled on the sending machine.
     ///
     /// [`Command`]: Command
-    command_sent_at: time::MonoTime,
+    pub command_sent_at: time::MonoTime,
 
     /// The time the server got the [`Command`], sampled on the receiving machine.
     ///
     /// [`Command`]: Command
-    command_received_at: time::MonoTime,
+    pub command_received_at: time::MonoTime,
 
     /// The time the server sent this [`CommandResponse`], sampled on the receiving machine.
     ///
     /// [`CommandResponse`]: CommandResponse
-    response_sent_at: time::MonoTime,
+    pub response_sent_at: time::MonoTime,
 
     /// [`CommandId`] of the [`Command`]/[`CommandData`] that this [`CommandResponse`] is for.
     ///
@@ -98,10 +98,10 @@ pub struct CommandResponse {
     /// [`CommandId`]: CommandId
     /// [`CommandData`]: CommandData
     /// [`CommandResponse`]: CommandResponse
-    responded_to: CommandId,
+    pub responded_to: CommandId,
 
     /// "Kind" of this response, indicates success/failure and type thereof.
-    kind: CommandResponseKind,
+    pub kind: CommandResponseKind,
 }
 
 #[derive(Debug, Clone)]
