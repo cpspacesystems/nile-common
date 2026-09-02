@@ -31,7 +31,7 @@ pub struct CommandData {
 ///
 /// [`CommandData`]: CommandData
 /// [`time::MonoTime`]: time::MonoTime
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct StampedCommandData {
     pub(crate) command_data: CommandData,
     pub(crate) timestamp: time::MonoTime,
@@ -338,7 +338,7 @@ impl Deserialize for CommandParseError {
 mod tests {
     use crate::{
         buffer_queue::BufferQueue,
-        command::CommandData,
+        command::{CommandData, StampedCommandData, stamped_command_data},
         stream::serial::{Deserialize, Serialize},
     };
 
@@ -363,6 +363,33 @@ mod tests {
             let mut buf = BufferQueue::new();
             buf.stitch(v.serialize());
             assert_eq!(v, CommandData::deserialize(&mut buf).unwrap())
+        }
+    }
+
+    #[test]
+    fn stamped_data_roundtrip() {
+        let data = [
+            stamped_command_data(CommandData {
+                command_id: super::CommandId(12),
+                arg_data: vec![12, 23, 128],
+            })
+            .unwrap(),
+            stamped_command_data(CommandData {
+                command_id: super::CommandId(97123),
+                arg_data: vec![12, 23, 123, 63, 245],
+            })
+            .unwrap(),
+            stamped_command_data(CommandData {
+                command_id: super::CommandId(97123),
+                arg_data: vec![],
+            })
+            .unwrap(),
+        ];
+
+        for v in data {
+            let mut buf = BufferQueue::new();
+            buf.stitch(v.serialize());
+            assert_eq!(v, StampedCommandData::deserialize(&mut buf).unwrap())
         }
     }
 }
