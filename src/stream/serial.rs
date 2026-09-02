@@ -216,10 +216,12 @@ macro_rules! impl_serialize_primitive {
 impl_deserialize_primitive!(f32);
 impl_deserialize_primitive!(f64);
 
+impl_deserialize_primitive!(u8);
 impl_deserialize_primitive!(u16);
 impl_deserialize_primitive!(u32);
 impl_deserialize_primitive!(u64);
 
+impl_deserialize_primitive!(i8);
 impl_deserialize_primitive!(i16);
 impl_deserialize_primitive!(i32);
 impl_deserialize_primitive!(i64);
@@ -227,10 +229,12 @@ impl_deserialize_primitive!(i64);
 impl_serialize_primitive!(f32);
 impl_serialize_primitive!(f64);
 
+impl_serialize_primitive!(u8);
 impl_serialize_primitive!(u16);
 impl_serialize_primitive!(u32);
 impl_serialize_primitive!(u64);
 
+impl_serialize_primitive!(i8);
 impl_serialize_primitive!(i16);
 impl_serialize_primitive!(i32);
 impl_serialize_primitive!(i64);
@@ -256,10 +260,12 @@ mod tests {
         };
     }
 
+    test_roundtrip!(roundtrip_u8, u8, [0, 13, 128]);
     test_roundtrip!(roundtrip_u16, u16, [0, 13, 1231, 2339]);
     test_roundtrip!(roundtrip_u32, u32, [0, 13, 1231, 2339]);
     test_roundtrip!(roundtrip_u64, u64, [0, 13, 1231, 2339]);
 
+    test_roundtrip!(roundtrip_i8, i8, [0, -13, -124]);
     test_roundtrip!(roundtrip_i16, i16, [0, -13, 1231, -2339]);
     test_roundtrip!(roundtrip_i32, i32, [0, -13, 1231, -2339]);
     test_roundtrip!(roundtrip_i64, i64, [0, -13, 1231, -2339]);
