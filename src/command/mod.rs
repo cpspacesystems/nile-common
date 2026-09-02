@@ -17,7 +17,7 @@ pub mod server;
 /// [`Serialize`]: Serialize
 /// [`Deserialize`]: Deserialize
 /// [`CommandData`]: CommandData
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CommandData {
     /// ID of the command, this will likely be some enum value or other identifier, without actual
     /// data of any kind.
@@ -165,8 +165,7 @@ impl Error for CommandParseError {}
 impl Serialize for CommandData {
     fn serialize(&self) -> Vec<u8> {
         let mut buf = self.command_id.0.to_be_bytes().to_vec();
-        buf.append(&mut self.arg_data.len().to_be_bytes().to_vec());
-        buf.append(&mut self.arg_data.clone());
+        buf.append(&mut self.arg_data.serialize());
         buf
     }
 }
@@ -174,16 +173,12 @@ impl Serialize for CommandData {
 impl Deserialize for CommandData {
     fn deserialize(buf: &mut BufferQueue<u8>) -> Result<Self, SerialError> {
         let command_id = CommandId(u32::deserialize(buf)?);
-        let length = u32::deserialize(buf)?;
+        let arg_data = Vec::deserialize(buf)?;
 
-        match buf.look(length as _) {
-            Some(arg_data) => Ok(CommandData {
-                command_id,
-                arg_data: arg_data.into_owned(),
-            }),
-
-            None => Err(SerialError::UnexpectedEnd),
-        }
+        Ok(CommandData {
+            command_id,
+            arg_data,
+        })
     }
 }
 
@@ -335,6 +330,39 @@ impl Deserialize for CommandParseError {
 
                 _ => Err(SerialError::Malformed),
             },
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::{
+        buffer_queue::BufferQueue,
+        command::CommandData,
+        stream::serial::{Deserialize, Serialize},
+    };
+
+    #[test]
+    fn data_roundtrip() {
+        let data = [
+            CommandData {
+                command_id: super::CommandId(12),
+                arg_data: vec![12, 23, 128],
+            },
+            CommandData {
+                command_id: super::CommandId(97123),
+                arg_data: vec![12, 23, 123, 63, 245],
+            },
+            CommandData {
+                command_id: super::CommandId(97123),
+                arg_data: vec![],
+            },
+        ];
+
+        for v in data {
+            let mut buf = BufferQueue::new();
+            buf.stitch(v.serialize());
+            assert_eq!(v, CommandData::deserialize(&mut buf).unwrap())
         }
     }
 }
