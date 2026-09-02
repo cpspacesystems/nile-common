@@ -6,7 +6,7 @@
 
 use crate::{
     buffer_queue::BufferQueue,
-    command::{Command, CommandResponse},
+    command::{Command, CommandResponse, stamped_command_data},
     stream::serial::{Deserialize, SerialError, Serialize},
 };
 use std::{
@@ -65,7 +65,7 @@ where
 
             while let Ok(command) = command_rx.recv() {
                 if let Err(e) = response_tx.send(self.send_command(command)) {
-                    critical!(TAG, "Failed to send response: {e}");
+                    critical!(TAG, "Failed to send response: {}", e);
                     critical!(TAG, "Exiting thread ...");
                     break;
                 }
@@ -89,7 +89,8 @@ where
     where
         C: Command,
     {
-        self.dev.write_all(&command.data().serialize())?;
+        let command = stamped_command_data(command.data())?;
+        self.dev.write_all(&command.serialize())?;
 
         loop {
             self.recv()?;
