@@ -5,6 +5,8 @@
 //! Use [`ReadMirror`] to record reads from a device and [`WriteMirror`] to mirror writes to a
 //! device. If both capabilities are desireable they can be composed by having one wrap another.
 //!
+//! For replaying use [`MirrorImage`], which provides a [`Read`] instance.
+//!
 //! [`Read`]: Read
 //! [`Write`]: Write
 //! [`ReadMirror`]: ReadMirror
@@ -18,6 +20,140 @@ use crate::{
 use std::io::{self, Read, Write};
 
 const TAG: &'static str = "Mirror";
+
+/// A replay of a recording made by either a [`ReadMirror`] or [`WriteMirror`].
+///
+/// [`ReadMirror`]: ReadMirror
+/// [`WriteMirror`]: WriteMirror
+pub struct MirrorImage<T> {
+    dev: T,
+    buf: BufferQueue<u8>,
+    pending_reflection: Option<Reflection>,
+
+    init_time: time::MonoTime,
+    reflection_init_time: time::MonoTime,
+
+    read_buf: BufferQueue<u8>,
+}
+
+impl<T> MirrorImage<T>
+where
+    T: Read,
+{
+    /// Create a new [`MirrorImage`] with the given device to read from. The given device must
+    /// follow the format of this module, and will only work correctly with data in that format,
+    /// i.e. it should probably be a file made by either a [`ReadMirror`] or [`WriteMirror`].
+    ///
+    /// [`MirrorImage`]: MirrorImage
+    /// [`ReadMirror`]: ReadMirror
+    /// [`WriteMirror`]: WriteMirror
+    pub fn init(dev: T) -> io::Result<Self> {
+        let mut this = Self {
+            dev,
+            buf: BufferQueue::new(),
+            pending_reflection: None,
+            init_time: time::MonoTime::now()?,
+            reflection_init_time: time::MonoTime::default(),
+            read_buf: BufferQueue::new(),
+        };
+
+        let reflection = match this.read_reflection()? {
+            Some(r) => r,
+            None => {
+                warning!(
+                    TAG,
+                    "`MirrorImage` created using device with no `Reflections`?"
+                );
+                return Ok(this);
+            }
+        };
+
+        this.reflection_init_time = reflection.timestamp;
+        this.pending_reflection = Some(reflection);
+        Ok(this)
+    }
+
+    // Read a [`Reflection`].
+    //
+    // [`Reflection`]: Reflection
+    fn read_reflection(&mut self) -> io::Result<Option<Reflection>> {
+        match Reflection::deserialize(&mut self.buf) {
+            Ok(r) => {
+                self.buf.clip();
+                return Ok(Some(r));
+            }
+
+            Err(SerialError::UnexpectedEnd) => {}
+
+            Err(e) => return Err(io::Error::new(io::ErrorKind::InvalidInput, e)),
+        };
+
+        const READ_LEN: usize = 512;
+
+        let mut temp_buf = vec![0u8; READ_LEN];
+        let n = self.dev.read(&mut temp_buf)?;
+
+        if n == 0 {
+            return Ok(None);
+        }
+
+        self.buf.stitch(temp_buf);
+        self.read_reflection()
+    }
+}
+
+impl<T> Read for MirrorImage<T>
+where
+    T: Read,
+{
+    fn read(&mut self, ret_buf: &mut [u8]) -> io::Result<usize> {
+        match self.pending_reflection {
+            None => {
+                self.pending_reflection = self.read_reflection()?;
+
+                // return as many bytes as we can
+                if self.pending_reflection.is_none() {
+                    let buf = self
+                        .read_buf
+                        .look(ret_buf.len().min(self.read_buf.len()))
+                        .expect("Should get some data")
+                        .into_owned();
+                    self.read_buf.clip();
+                    ret_buf.clone_from_slice(&buf);
+                    return Ok(buf.len());
+                }
+
+                return self.read(ret_buf);
+            }
+
+            Some(ref reflection) => {
+                let reflection_time = reflection.timestamp.delta(&self.reflection_init_time);
+                let local_time = self.init_time.since()?;
+
+                // wait for as long as original source
+                if reflection_time >= local_time {
+                    return Ok(0);
+                }
+
+                self.read_buf.stitch(reflection.data.to_owned());
+                self.pending_reflection = None;
+
+                // we got a reflection but it wasn't as many bytes as requested
+                if self.read_buf.len() < ret_buf.len() {
+                    return self.read(ret_buf);
+                }
+
+                let v = self
+                    .read_buf
+                    .look(ret_buf.len())
+                    .expect("Length should be enough");
+
+                ret_buf.clone_from_slice(&v);
+                Ok(ret_buf.len())
+            }
+        }
+    }
+}
 
 /// Automatic mirroring of a device `T` to a mirror device `Mirror`, which will become a record of
 /// all data read off of the `T` device. The `N` parameter is the number of bytes we keep in memory
@@ -49,6 +185,42 @@ where
 {
     dev: T,
     mirror: MirrorBuffer<Mirror, N>,
+}
+
+impl<T, Mirror, const N: usize> ReadMirror<T, Mirror, N>
+where
+    Mirror: Write,
+{
+    /// Create a new [`ReadMirror`] mirroring the given `dev` to `mirror` on reads.
+    ///
+    /// [`ReadMirror`]: ReadMirror
+    pub fn new(dev: T, mirror: Mirror) -> Self {
+        Self {
+            dev,
+            mirror: MirrorBuffer {
+                mirror,
+                reflections: Vec::new(),
+            },
+        }
+    }
+}
+
+impl<T, Mirror, const N: usize> WriteMirror<T, Mirror, N>
+where
+    Mirror: Write,
+{
+    /// Create a new [`WriteMirror`] mirroring the given `dev` to `mirror` on writes.
+    ///
+    /// [`WriteMirror`]: WriteMirror
+    pub fn new(dev: T, mirror: Mirror) -> Self {
+        Self {
+            dev,
+            mirror: MirrorBuffer {
+                mirror,
+                reflections: Vec::new(),
+            },
+        }
+    }
 }
 
 /// A buffer of [`Reflection`]s which record up to a maximum size `N` and then flushes to the mirror
