@@ -22,6 +22,9 @@ pub const VALVE_FUEL_RUN: ValveHandle = ValveHandle([b'F', b'R']);
 /// [`Command`]: Command
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Control {
+    /// Safe the system, performs preset set of valve actions to reset the system to something safe.
+    Safe,
+
     /// Open a particular valve.
     OpenValve(ValveHandle),
 
@@ -59,6 +62,11 @@ pub enum Control {
 impl Command for Control {
     fn data(&self) -> super::CommandData {
         match self {
+            Control::Safe => super::CommandData {
+                command_id: super::CommandId(0),
+                arg_data: vec![],
+            },
+
             Control::OpenValve(valve_handle) => super::CommandData {
                 command_id: super::CommandId(1),
                 arg_data: valve_handle.0.to_vec(),
@@ -87,6 +95,10 @@ impl Command for Control {
 
     fn parse(data: super::CommandData) -> Result<Self, super::CommandParseError> {
         match data.command_id {
+            // Ignoring `arg_data` is deliberate, we want to eagerly perform a system safe so
+            // discarding the `Safe` command based on malformed data is counter productive.
+            super::CommandId(0) => Ok(Control::Safe),
+
             super::CommandId(1) => Ok(Control::OpenValve(parse_valve_handle(data.arg_data)?)),
             super::CommandId(2) => Ok(Control::CloseValve(parse_valve_handle(data.arg_data)?)),
 
