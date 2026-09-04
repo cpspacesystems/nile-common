@@ -26,13 +26,26 @@ const TAG: &'static str = "Mirror";
 /// [`ReadMirror`]: ReadMirror
 /// [`WriteMirror`]: WriteMirror
 pub struct MirrorImage<T> {
+    /// Backing device, likely a file.
     dev: T,
+    /// Buffer of bytes from the device.
     buf: BufferQueue<u8>,
+
+    /// A pending [`Reflection`], which we may not have waited enough time to read its timestamp
+    /// yet.
+    ///
+    /// [`Reflection`]: Reflection
     pending_reflection: Option<Reflection>,
 
+    /// Local time we initialized the mirror image.
     init_time: time::MonoTime,
+    /// The first timestamp we saw in our [`Reflection`]s.
+    ///
+    /// [`Reflection`]: Reflection
     reflection_init_time: time::MonoTime,
 
+    /// Buffer of bytes from reflections which we have already waited long enough for, this is where
+    /// bytes are taken from to fulfill read calls.
     read_buf: BufferQueue<u8>,
 }
 
@@ -100,31 +113,35 @@ where
         self.buf.stitch(temp_buf);
         self.read_reflection()
     }
+
+    /// Read out bytes from `read_buf` and remove them from `read_buf`.
+    fn read_from_read_buf(&mut self, buf: &mut [u8]) -> usize {
+        let look = self
+            .read_buf
+            .look(buf.len().min(self.read_buf.len()))
+            .expect("Should get some data")
+            .into_owned();
+
+        self.read_buf.clip();
+        buf.clone_from_slice(&look);
+        look.len()
+    }
 }
 
 impl<T> Read for MirrorImage<T>
 where
     T: Read,
 {
-    fn read(&mut self, ret_buf: &mut [u8]) -> io::Result<usize> {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
         match self.pending_reflection {
-            None => {
-                self.pending_reflection = self.read_reflection()?;
-
-                // return as many bytes as we can
-                if self.pending_reflection.is_none() {
-                    let buf = self
-                        .read_buf
-                        .look(ret_buf.len().min(self.read_buf.len()))
-                        .expect("Should get some data")
-                        .into_owned();
-                    self.read_buf.clip();
-                    ret_buf.clone_from_slice(&buf);
-                    return Ok(buf.len());
+            None => match self.read_reflection()? {
+                Some(r) => {
+                    self.pending_reflection = Some(r);
+                    self.read(buf)
                 }
 
-                return self.read(ret_buf);
-            }
+                None => Ok(self.read_from_read_buf(buf)),
+            },
 
             Some(ref reflection) => {
                 let reflection_time = reflection.timestamp.delta(&self.reflection_init_time);
@@ -139,17 +156,11 @@ where
                 self.pending_reflection = None;
 
                 // we got a reflection but it wasn't as many bytes as requested
-                if self.read_buf.len() < ret_buf.len() {
-                    return self.read(ret_buf);
+                if self.read_buf.len() < buf.len() {
+                    return self.read(buf);
                 }
 
-                let v = self
-                    .read_buf
-                    .look(ret_buf.len())
-                    .expect("Length should be enough");
-
-                ret_buf.clone_from_slice(&v);
-                Ok(ret_buf.len())
+                Ok(self.read_from_read_buf(buf))
             }
         }
     }
