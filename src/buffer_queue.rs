@@ -96,6 +96,8 @@ where
     pub fn undo(&mut self) {
         self.buffer_cursor = 0;
         self.byte_cursor = 0;
+
+        self.len = self.queue.iter().map(|v| v.len()).sum();
     }
 
     /// "look" at the front `len` bytes of the the [`BufferQueue`], marking that many for removal
@@ -104,9 +106,11 @@ where
     /// [`BufferQueue`]: BufferQueue
     /// [`clip`]: BufferQueue::clip
     pub fn look<'s>(&'s mut self, len: usize) -> Option<Cow<'s, [T]>> {
+        if len == 0 {
+            return Some(Cow::Borrowed(&[]));
+        }
+
         let mut buf = Cow::Borrowed(&self.queue.get(self.buffer_cursor)?[self.byte_cursor..]);
-        // let mut buf = Vec::with_capacity(len);
-        // buf.append(&mut self.queue.get(self.buffer_cursor)?[self.byte_cursor..].to_vec());
 
         self.byte_cursor = 0;
         self.buffer_cursor += 1;
@@ -141,6 +145,44 @@ where
             self.byte_cursor = self.queue.get(self.buffer_cursor)?.len() - excess;
         }
 
+        self.len -= len;
         Some(buf)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::buffer_queue::BufferQueue;
+
+    #[test]
+    fn lengths() {
+        let mut buf = BufferQueue::new();
+
+        assert_eq!(0, buf.len());
+
+        buf.stitch(vec![1, 2, 3]);
+
+        assert_eq!(3, buf.len());
+        assert!(buf.look(2).is_some());
+        assert_eq!(1, buf.len());
+
+        buf.stitch(vec![1]);
+
+        assert_eq!(2, buf.len());
+
+        buf.stitch(vec![1, 2, 3, 4]);
+
+        assert_eq!(6, buf.len());
+
+        buf.clip();
+
+        assert_eq!(6, buf.len());
+
+        assert!(buf.look(4).is_some());
+        assert_eq!(2, buf.len());
+
+        buf.undo();
+
+        assert_eq!(6, buf.len());
     }
 }
