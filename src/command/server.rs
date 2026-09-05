@@ -16,7 +16,12 @@ use std::{
     error::Error,
     fmt::Display,
     io::{self, Read, Write},
+    net::{TcpListener, TcpStream, ToSocketAddrs},
+    sync::{Arc, Mutex},
+    thread::{self, JoinHandle},
 };
+
+const TAG: &'static str = "Command Server";
 
 /// A server for facilitating receiving and handling [`Command`].
 ///
@@ -30,6 +35,30 @@ pub struct CommandServer<T> {
 
     /// Buffer of pending bytes from the `dev`.
     buf: BufferQueue<u8>,
+}
+
+impl<T> CommandServer<T> {
+    /// Create a new [`CommandServer`] using the given device.
+    ///
+    /// [`CommandServer`]: CommandServer
+    pub fn new(dev: T) -> Self {
+        Self {
+            dev,
+            buf: BufferQueue::new(),
+        }
+    }
+}
+
+impl CommandServer<SingleClientTcpListener> {
+    /// Bind an address to listen for a TCP connection on. This method will only accept a single
+    /// client at a time.
+    pub fn bind_and_listen<A>(addr: A) -> io::Result<Self>
+    where
+        A: ToSocketAddrs,
+    {
+        let dev = SingleClientTcpListener::bind_and_listen(addr)?;
+        Ok(Self::new(dev))
+    }
 }
 
 impl<RW> CommandServer<RW>
@@ -152,6 +181,112 @@ where
     fn respond(&mut self, response: CommandResponse) -> io::Result<()> {
         let buf = response.serialize();
         self.dev.write_all(&buf)
+    }
+}
+
+/// A wrapper over [`TcpListener`] which threads and restricts connection to one client at a time.
+///
+/// [`TcpListener`]: TcpListener
+pub struct SingleClientTcpListener {
+    stream: Arc<Mutex<Option<TcpStream>>>,
+    _thread_handle: JoinHandle<()>,
+}
+
+/// "run" a listener for [`SingleClientTcpListener`], this will not accept more than one client at a
+/// time, and will place the current client's stream in the given `stream`.
+///
+/// [`SingleClientTcpListener`]: SingleClientTcpListener
+fn run_listener(listener: TcpListener, stream: Arc<Mutex<Option<TcpStream>>>) {
+    const TAG: &'static str = "Command Client Listener";
+
+    loop {
+        match listener.accept() {
+            Ok(conn) => {
+                let mut s = match stream.lock() {
+                    Ok(s) => s,
+                    Err(e) => {
+                        critical!(TAG, "Failed to lock stream to accept connection: {}", e);
+                        critical!(TAG, "Exiting thread!");
+                        return;
+                    }
+                };
+
+                if s.is_none() {
+                    info!(TAG, "Accepting connection from {}.", conn.1);
+                    *s = Some(conn.0);
+                } else {
+                    info!(TAG, "Rejecting connection as one is already active.");
+                    let _ = conn.0.shutdown(std::net::Shutdown::Both);
+                }
+            }
+
+            Err(e) => {
+                critical!(TAG, "Failed to accept connection: {}", e);
+                critical!(TAG, "Exiting thread!");
+                return;
+            }
+        }
+    }
+}
+
+impl SingleClientTcpListener {
+    /// Bind a [`TcpListener`] and spawn a thread to listen for clients, only one of which will be
+    /// active at a time.
+    ///
+    /// [`TcpListener`]: TcpListener
+    fn bind_and_listen<A>(addr: A) -> io::Result<Self>
+    where
+        A: ToSocketAddrs,
+    {
+        let listener = TcpListener::bind(addr)?;
+        let stream = Arc::new(Mutex::new(None));
+        let thread_stream = stream.clone();
+
+        info!(TAG, "Server listening on {}", listener.local_addr()?);
+
+        let handle = thread::spawn(move || run_listener(listener, thread_stream));
+
+        Ok(Self {
+            stream,
+            _thread_handle: handle,
+        })
+    }
+}
+
+impl Read for SingleClientTcpListener {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        match self.stream.lock() {
+            Ok(mut maybe_conn) => match maybe_conn.as_mut() {
+                Some(conn) => conn.read(buf),
+                None => Ok(0),
+            },
+
+            Err(e) => Err(io::Error::new(io::ErrorKind::NotConnected, e.to_string())),
+        }
+    }
+}
+
+impl Write for SingleClientTcpListener {
+    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+        match self.stream.lock() {
+            Ok(mut maybe_conn) => match maybe_conn.as_mut() {
+                Some(conn) => conn.write(buf),
+                None => Ok(0),
+            },
+
+            Err(e) => Err(io::Error::new(io::ErrorKind::NotConnected, e.to_string())),
+        }
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        match self.stream.lock() {
+            Ok(mut maybe_conn) => match maybe_conn.as_mut() {
+                Some(conn) => conn.flush(),
+                None => Ok(()),
+            },
+
+            Err(e) => Err(io::Error::new(io::ErrorKind::NotConnected, e.to_string())),
+        }
     }
 }
 
