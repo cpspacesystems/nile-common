@@ -13,6 +13,7 @@ use std::{
     error::Error,
     fmt::Display,
     io::{self, Read, Write},
+    net::{TcpStream, ToSocketAddrs},
     sync::mpsc,
     thread::{self, JoinHandle},
 };
@@ -37,6 +38,19 @@ impl<T> CommandClient<T> {
             dev,
             buf: BufferQueue::new(),
         }
+    }
+}
+
+impl CommandClient<TcpStream> {
+    /// Connect to a [`CommandServer`] at the given address.
+    ///
+    /// [`CommandServer`]: crate::command::server::CommandServer
+    pub fn connect<A>(addr: A) -> io::Result<Self>
+    where
+        A: ToSocketAddrs,
+    {
+        let dev = TcpStream::connect(addr)?;
+        Ok(Self::new(dev))
     }
 }
 
