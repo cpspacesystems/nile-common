@@ -197,7 +197,7 @@ fn does_psuedo_type_check(value: &Value, dec: &Dec) -> bool {
         }
 
         (Value::ADT(idx, val), Dec::ADT(variants)) => match variants.get(idx) {
-            Some(inner_dec) => does_psuedo_type_check(val, &inner_dec.dec),
+            Some(inner_dec) => does_psuedo_type_check(val, &inner_dec.1),
             None => false,
         },
 
@@ -530,7 +530,7 @@ pub enum Dec {
 
     Enumeration(HashMap<i32, String>),
     Record(Vec<(String, Dec)>),
-    ADT(HashMap<i32, Declaration>),
+    ADT(HashMap<i32, (String, Dec)>),
 
     Group(Vec<(String, Dec)>),
 }
@@ -746,7 +746,7 @@ fn deserialize_value<'b>(dec: &Dec, buf: &mut BufferQueue<u8>) -> Result<Value, 
                 None => return Err(StreamError::UndeclaredVariant(index as _)),
             };
 
-            let inner = deserialize_value(&relevant_dec.dec, buf)?;
+            let inner = deserialize_value(&relevant_dec.1, buf)?;
             Ok(Value::ADT(index, Box::new(inner)))
         }
 
@@ -1041,8 +1041,7 @@ impl Error for StreamError {}
 mod tests {
     use crate::{
         log::{self, Target},
-        stream::raw::{self, Dec, Declaration, Stream, StreamEvent, Value},
-        time::MonoTime,
+        stream::raw::{self, Dec, Stream, StreamEvent, Value},
     };
     use std::{
         collections::HashMap,
@@ -1196,24 +1195,16 @@ mod tests {
         let mut tx = Stream::new(stream);
 
         let variants = HashMap::from([
-            (
-                0,
-                Declaration {
-                    timestamp: MonoTime::now().unwrap(),
-                    name: "One".to_string(),
-                    dec: Dec::F64,
-                },
-            ),
+            (0, ("One".to_string(), Dec::F64)),
             (
                 -1,
-                Declaration {
-                    timestamp: MonoTime::now().unwrap(),
-                    name: "Two".to_string(),
-                    dec: Dec::Record(vec![
+                (
+                    "Two".to_string(),
+                    Dec::Record(vec![
                         ("x".to_string(), Dec::U16),
                         ("y".to_string(), Dec::U16),
                     ]),
-                },
+                ),
             ),
         ]);
 
