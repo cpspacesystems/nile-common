@@ -104,7 +104,7 @@ pub struct CommandResponse {
     pub kind: CommandResponseKind,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum CommandResponseKind {
     Success,
 
@@ -139,7 +139,7 @@ impl<T> From<Result<T, io::Error>> for CommandResponseKind {
     }
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum CommandParseError {
     UnrecognizedId(CommandId),
     MalformedCommandData,
