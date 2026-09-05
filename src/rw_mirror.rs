@@ -116,14 +116,15 @@ where
 
     /// Read out bytes from `read_buf` and remove them from `read_buf`.
     fn read_from_read_buf(&mut self, buf: &mut [u8]) -> usize {
+        let n = buf.len().min(self.read_buf.len());
         let look = self
             .read_buf
-            .look(buf.len().min(self.read_buf.len()))
+            .look(n)
             .expect("Should get some data")
             .into_owned();
 
         self.read_buf.clip();
-        buf.clone_from_slice(&look);
+        buf[..n].clone_from_slice(&look[..n]);
         look.len()
     }
 }
@@ -149,7 +150,7 @@ where
 
                 // wait for as long as original source
                 if reflection_time >= local_time {
-                    return Ok(0);
+                    return Ok(self.read_from_read_buf(buf));
                 }
 
                 self.read_buf.stitch(reflection.data.to_owned());
@@ -174,9 +175,9 @@ where
 /// unsigned length, followed by a number of bytes indicated by that length, repeated until the end
 /// of the recording.
 ///
-/// ```
+/// `
 /// | Timestamp: u64 | Length: u32 | buf[0]: u8 | buf[1]: u8 | ... | buf[length - 1]: u8 |
-/// ```
+/// `
 pub struct ReadMirror<T, Mirror, const N: usize>
 where
     Mirror: Write,
@@ -247,6 +248,7 @@ where
 }
 
 /// A single read performed from the primary device.
+#[derive(Debug, PartialEq, Eq)]
 struct Reflection {
     timestamp: time::MonoTime,
     data: Vec<u8>,
@@ -387,5 +389,106 @@ impl Deserialize for Reflection {
             timestamp: time::MonoTime::deserialize(buf)?,
             data: Vec::deserialize(buf)?,
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::{
+        buffer_queue::BufferQueue,
+        rw_mirror::{MirrorImage, ReadMirror, Reflection, WriteMirror},
+        stream::serial::{Deserialize, Serialize},
+        time,
+    };
+    use std::io::{Read, Write};
+
+    #[test]
+    fn reflection_serial_roundtrip() {
+        let reflections = [
+            Reflection {
+                timestamp: time::MonoTime::now().unwrap(),
+                data: vec![12, 24, 56, 129, 43, 230],
+            },
+            Reflection {
+                timestamp: time::MonoTime::now().unwrap(),
+                data: vec![12, 24, 90],
+            },
+        ];
+
+        for r in reflections {
+            let mut buf = BufferQueue::new();
+            buf.stitch(r.serialize());
+            assert_eq!(r, Reflection::deserialize(&mut buf).unwrap());
+        }
+    }
+
+    #[test]
+    fn read_mirroring() {
+        let original_device: Vec<u8> = vec![1, 2, 3, 4, 5, 6, 7, 8];
+        let mirror_device: Vec<u8> = Vec::new();
+        let mut r_mirror: ReadMirror<&[u8], Vec<u8>, 0> =
+            ReadMirror::new(&original_device[..], mirror_device);
+
+        let mut buf = [0u8; 2];
+        assert_eq!(2, r_mirror.read(&mut buf).unwrap());
+        assert_eq!([1, 2], buf);
+
+        let mut buf = [0u8; 4];
+        assert_eq!(4, r_mirror.read(&mut buf).unwrap());
+        assert_eq!([3, 4, 5, 6], buf);
+
+        let mut buf = [0u8; 1];
+        assert_eq!(1, r_mirror.read(&mut buf).unwrap());
+        assert_eq!([7], buf);
+
+        let mut buf = [0u8; 1];
+        assert_eq!(1, r_mirror.read(&mut buf).unwrap());
+        assert_eq!([8], buf);
+
+        let mut buf = [0u8; 1];
+        assert_eq!(0, r_mirror.read(&mut buf).unwrap());
+        assert_eq!([0], buf);
+
+        let mut image = MirrorImage::init(&r_mirror.mirror.mirror[..]).unwrap();
+
+        let mut buf = [0u8; 8];
+        let mut n = 0;
+
+        loop {
+            n += image.read(dbg!(&mut buf[n..])).unwrap();
+
+            if n >= buf.len() {
+                break;
+            }
+        }
+
+        assert_eq!(&original_device[..], &buf);
+    }
+
+    #[test]
+    fn write_mirroring() {
+        let original_device: Vec<u8> = Vec::new();
+        let mirror_device: Vec<u8> = Vec::new();
+        let mut w_mirror: WriteMirror<Vec<u8>, Vec<u8>, 0> =
+            WriteMirror::new(original_device, mirror_device);
+
+        w_mirror.write(&[1, 2, 3]).unwrap();
+        w_mirror.write(&[1]).unwrap();
+        w_mirror.write(&[1, 2]).unwrap();
+
+        let mut image = MirrorImage::init(&w_mirror.mirror.mirror[..]).unwrap();
+
+        let mut buf = [0u8; 6];
+        let mut n = 0;
+
+        loop {
+            n += image.read(dbg!(&mut buf[n..])).unwrap();
+
+            if n >= buf.len() {
+                break;
+            }
+        }
+
+        assert_eq!(&[1, 2, 3, 1, 1, 2], &buf);
     }
 }
