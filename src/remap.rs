@@ -54,7 +54,7 @@ where
     where
         K: MapKey,
     {
-        if self.map.len() >= u32::max_value() as _ {
+        if self.map.len() >= u32::MAX as _ {
             return Err(RemapError::OutOfKeys);
         }
 
