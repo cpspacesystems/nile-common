@@ -19,7 +19,7 @@ use std::{
 };
 
 const TAG: &'static str = "Client";
-const TCP_TIMEOUT: Duration = Duration::from_millis(10);
+const TCP_TIMEOUT: Duration = Duration::from_millis(2);
 const DEFAULT_TRACK_SAMPLES: usize = 64;
 
 /// A simple wrapper over [`Stream`] which plugs in a [`TcpStream`]. This wrapper hides

@@ -16,7 +16,10 @@ use std::{
     net::{TcpStream, ToSocketAddrs},
     sync::mpsc,
     thread::{self, JoinHandle},
+    time::Duration,
 };
+
+const TCP_TIMEOUT: Duration = Duration::from_millis(2);
 
 /// Client for sending [`Command`]s using a generic backing device.
 ///
@@ -50,6 +53,8 @@ impl CommandClient<TcpStream> {
         A: ToSocketAddrs,
     {
         let dev = TcpStream::connect(addr)?;
+        dev.set_read_timeout(Some(TCP_TIMEOUT))?;
+        dev.set_write_timeout(Some(TCP_TIMEOUT))?;
         Ok(Self::new(dev))
     }
 }

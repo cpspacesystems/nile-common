@@ -17,7 +17,7 @@ use std::{
 const TAG: &'static str = "Stream Server";
 
 const TCP_TIMEOUT: Duration = Duration::from_millis(10);
-const RECV_PERIOD: Duration = Duration::from_millis(10);
+const RECV_PERIOD: Duration = Duration::from_millis(20);
 
 /// A server which hosts a one way stream, in which it may publish stream events to many clients.
 /// This server accepts TCP connections over the address it is created with. Pings from clients are
