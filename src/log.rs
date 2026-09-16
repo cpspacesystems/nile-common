@@ -132,7 +132,7 @@ where
         };
 
         let line = format!(
-            "{:>16}µs {} ({}) {}\n",
+            "{:>16}µs {} <{}> {}\n",
             msg.timestamp.micros(),
             severity_note,
             msg.tag,
