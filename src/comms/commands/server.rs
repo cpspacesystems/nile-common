@@ -158,14 +158,6 @@ where
             Err(err) => {
                 // These errors are largely mundane and indicate that we should retry
 
-                if err.kind() == io::ErrorKind::WouldBlock {
-                    return Ok(());
-                }
-
-                if err.kind() == io::ErrorKind::ResourceBusy {
-                    return Ok(());
-                }
-
                 return Err(err);
             }
         };
@@ -274,7 +266,34 @@ impl Read for SingleClientTcpListener {
     fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
         match self.stream.lock() {
             Ok(mut maybe_conn) => match maybe_conn.as_mut() {
-                Some(conn) => conn.read(buf),
+                Some(conn) => match conn.read(buf) {
+                    Ok(0) => {
+                        info!(TAG, "Client disconnected.");
+                        *maybe_conn = None;
+                        Ok(0)
+                    }
+
+                    Ok(n) => Ok(n),
+
+                    Err(e)
+                        if e.kind() == io::ErrorKind::ConnectionReset
+                            || e.kind() == io::ErrorKind::ConnectionAborted =>
+                    {
+                        info!(TAG, "Client disconnected.");
+                        *maybe_conn = None;
+                        Ok(0)
+                    }
+
+                    Err(e)
+                        if e.kind() == io::ErrorKind::WouldBlock
+                            || e.kind() == io::ErrorKind::ResourceBusy =>
+                    {
+                        Ok(0)
+                    }
+
+                    Err(e) => Err(io::Error::new(io::ErrorKind::NotConnected, e.to_string())),
+                },
+
                 None => Ok(0),
             },
 
