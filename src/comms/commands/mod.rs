@@ -2,7 +2,7 @@
 
 use crate::{
     buffer_queue::BufferQueue,
-    stream::serial::{Deserialize, SerialError, Serialize},
+    comms::serial::{Deserialize, SerialError, Serialize},
     time,
 };
 use std::{error::Error, fmt::Display, io};
@@ -338,8 +338,8 @@ impl Deserialize for CommandParseError {
 mod tests {
     use crate::{
         buffer_queue::BufferQueue,
-        command::{CommandData, StampedCommandData, stamped_command_data},
-        stream::serial::{Deserialize, Serialize},
+        comms::commands::{CommandData, StampedCommandData, stamped_command_data},
+        comms::serial::{Deserialize, Serialize},
     };
 
     #[test]

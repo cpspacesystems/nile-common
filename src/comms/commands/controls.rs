@@ -2,7 +2,7 @@
 //!
 //! [`Command`]: Command
 
-use crate::command::Command;
+use crate::comms::commands::Command;
 
 /// Handle to a particular valve, constains are provided in this module for values of this type.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -173,7 +173,7 @@ fn verify_valve_handle(hndl: &ValveHandle) -> Result<(), super::CommandParseErro
 
 #[cfg(test)]
 mod tests {
-    use crate::command::{
+    use crate::comms::commands::{
         Command,
         controls::{Control, VALVE_FUEL_PRESSURE, VALVE_OXODIZER_FILL},
     };

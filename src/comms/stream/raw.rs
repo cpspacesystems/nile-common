@@ -4,12 +4,10 @@
 
 use crate::{
     buffer_queue::BufferQueue,
+    comms::serial::{Deserialize, SerialError, Serialize},
     log,
     remap::{Remap, RemapError},
-    stream::{
-        rw_tracking::{ByteQuantity, ByteRate, RWTrack},
-        serial::{Deserialize, SerialError, Serialize},
-    },
+    rw_tracking::{ByteQuantity, ByteRate, RWTrack},
     time::MonoTime,
 };
 use std::{
@@ -1040,8 +1038,8 @@ impl Error for StreamError {}
 #[cfg(test)]
 mod tests {
     use crate::{
+        comms::stream::raw::{self, Dec, Stream, StreamEvent, Value},
         log::{self, Target},
-        stream::raw::{self, Dec, Stream, StreamEvent, Value},
     };
     use std::{
         collections::HashMap,

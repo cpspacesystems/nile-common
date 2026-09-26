@@ -1,6 +1,6 @@
 //! NILE standard timekeeping and timestamping.
 
-use crate::{buffer_queue::BufferQueue, stream::serial};
+use crate::{buffer_queue::BufferQueue, comms::serial};
 use libc::CLOCK_MONOTONIC;
 use std::{io, time::Duration};
 

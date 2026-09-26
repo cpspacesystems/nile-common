@@ -4,8 +4,8 @@
 //! [`Stream`]: crate::stream::raw::Stream
 
 use crate::{
+    comms::stream::raw::{DecHandle, Value, ValueUpdate},
     stat::Stat,
-    stream::raw::{DecHandle, Value, ValueUpdate},
     time::MonoTime,
 };
 use std::{collections::BTreeMap, time::Duration};

@@ -16,10 +16,10 @@ pub fn print_info() {
 mod log_macros;
 
 pub mod buffer_queue;
-pub mod command;
+pub mod comms;
 pub mod log;
 pub mod remap;
 pub mod rw_mirror;
+pub mod rw_tracking;
 pub mod stat;
-pub mod stream;
 pub mod time;

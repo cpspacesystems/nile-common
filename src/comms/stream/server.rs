@@ -2,9 +2,8 @@
 //! from clients.
 
 use crate::{
-    log,
-    stream::raw::{self, Dec, DecHandle, Stream, StreamError, StreamObject, Value},
-    time,
+    comms::stream::raw::{self, Dec, DecHandle, Stream, StreamError, StreamObject, Value},
+    log, time,
 };
 use std::{
     io::{self, Read, Write},

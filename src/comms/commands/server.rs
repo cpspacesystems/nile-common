@@ -6,10 +6,12 @@
 
 use crate::{
     buffer_queue::BufferQueue,
-    command::{
-        Command, CommandParseError, CommandResponse, CommandResponseKind, StampedCommandData,
+    comms::{
+        commands::{
+            Command, CommandParseError, CommandResponse, CommandResponseKind, StampedCommandData,
+        },
+        serial::{Deserialize, SerialError, Serialize},
     },
-    stream::serial::{Deserialize, SerialError, Serialize},
     time::MonoTime,
 };
 use std::{

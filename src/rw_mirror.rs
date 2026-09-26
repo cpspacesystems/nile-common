@@ -14,7 +14,7 @@
 
 use crate::{
     buffer_queue::BufferQueue,
-    stream::serial::{Deserialize, SerialError, Serialize},
+    comms::serial::{Deserialize, SerialError, Serialize},
     time,
 };
 use std::io::{self, Read, Write};
@@ -396,8 +396,8 @@ impl Deserialize for Reflection {
 mod tests {
     use crate::{
         buffer_queue::BufferQueue,
+        comms::serial::{Deserialize, Serialize},
         rw_mirror::{MirrorImage, ReadMirror, Reflection, WriteMirror},
-        stream::serial::{Deserialize, Serialize},
         time,
     };
     use std::io::{Read, Write};

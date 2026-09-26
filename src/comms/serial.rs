@@ -241,7 +241,7 @@ impl_serialize_primitive!(i64);
 
 #[cfg(test)]
 mod tests {
-    use crate::stream::serial::{Deserialize, Serialize};
+    use crate::comms::serial::{Deserialize, Serialize};
     use std::collections::HashMap;
 
     macro_rules! test_roundtrip {

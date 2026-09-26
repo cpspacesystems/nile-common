@@ -6,8 +6,10 @@
 
 use crate::{
     buffer_queue::BufferQueue,
-    command::{Command, CommandResponse, stamped_command_data},
-    stream::serial::{Deserialize, SerialError, Serialize},
+    comms::{
+        commands::{Command, CommandResponse, stamped_command_data},
+        serial::{Deserialize, SerialError, Serialize},
+    },
 };
 use std::{
     error::Error,
