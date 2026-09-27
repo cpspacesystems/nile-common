@@ -18,7 +18,7 @@ use std::{
     error::Error,
     fmt::Display,
     io::{self, Read, Write},
-    net::{TcpListener, TcpStream, ToSocketAddrs},
+    net::{self, TcpListener, TcpStream, ToSocketAddrs},
     sync::{Arc, Mutex},
     thread::{self, JoinHandle},
 };
@@ -60,6 +60,11 @@ impl CommandServer<SingleClientTcpListener> {
     {
         let dev = SingleClientTcpListener::bind_and_listen(addr)?;
         Ok(Self::new(dev))
+    }
+
+    /// Disconnect the current client if one is connected.
+    pub fn disconnect_current_client(&self) -> io::Result<()> {
+        self.dev.disconnect_current_client()
     }
 }
 
@@ -210,7 +215,7 @@ fn run_listener(listener: TcpListener, stream: Arc<Mutex<Option<TcpStream>>>) {
                     *s = Some(conn.0);
                 } else {
                     info!(TAG, "Rejecting connection as one is already active.");
-                    let _ = conn.0.shutdown(std::net::Shutdown::Both);
+                    let _ = conn.0.shutdown(net::Shutdown::Both);
                 }
             }
 
@@ -245,44 +250,62 @@ impl SingleClientTcpListener {
             _thread_handle: handle,
         })
     }
+
+    /// Disconnect the current client if one is connected.
+    fn disconnect_current_client(&self) -> io::Result<()> {
+        match self.stream.lock() {
+            Ok(mut client) => {
+                if let Some(c) = client.as_ref() {
+                    c.shutdown(net::Shutdown::Both)?;
+                }
+
+                *client = None;
+                Ok(())
+            }
+
+            Err(e) => Err(io::Error::new(io::ErrorKind::NotConnected, e.to_string())),
+        }
+    }
 }
 
 impl Read for SingleClientTcpListener {
     fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
-        match self.stream.lock() {
-            Ok(mut maybe_conn) => match maybe_conn.as_mut() {
-                Some(conn) => match conn.read(buf) {
-                    Ok(0) => {
-                        info!(TAG, "Client disconnected.");
-                        *maybe_conn = None;
-                        Ok(0)
-                    }
+        let guard = match self.stream.lock() {
+            Ok(guard) => guard,
 
-                    Ok(n) => Ok(n),
+            Err(e) => {
+                return Err(io::Error::new(io::ErrorKind::NotConnected, e.to_string()));
+            }
+        };
 
-                    Err(e)
-                        if e.kind() == io::ErrorKind::ConnectionReset
-                            || e.kind() == io::ErrorKind::ConnectionAborted =>
-                    {
-                        info!(TAG, "Client disconnected.");
-                        *maybe_conn = None;
-                        Ok(0)
-                    }
+        match guard.as_ref().map(|mut g| g.read(buf)) {
+            Some(Ok(0)) => {
+                info!(TAG, "Client disconnected.");
+                self.disconnect_current_client()?;
+                Ok(0)
+            }
 
-                    Err(e)
-                        if e.kind() == io::ErrorKind::WouldBlock
-                            || e.kind() == io::ErrorKind::ResourceBusy =>
-                    {
-                        Ok(0)
-                    }
+            Some(Ok(n)) => Ok(n),
 
-                    Err(e) => Err(io::Error::new(io::ErrorKind::NotConnected, e.to_string())),
-                },
+            Some(Err(e))
+                if e.kind() == io::ErrorKind::ConnectionReset
+                    || e.kind() == io::ErrorKind::ConnectionAborted =>
+            {
+                info!(TAG, "Client disconnected.");
+                self.disconnect_current_client()?;
+                Ok(0)
+            }
 
-                None => Ok(0),
-            },
+            Some(Err(e))
+                if e.kind() == io::ErrorKind::WouldBlock
+                    || e.kind() == io::ErrorKind::ResourceBusy =>
+            {
+                Ok(0)
+            }
 
-            Err(e) => Err(io::Error::new(io::ErrorKind::NotConnected, e.to_string())),
+            Some(Err(e)) => Err(io::Error::new(io::ErrorKind::NotConnected, e.to_string())),
+
+            None => Ok(0),
         }
     }
 }
