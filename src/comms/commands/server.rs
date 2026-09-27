@@ -18,6 +18,7 @@ use std::{
     error::Error,
     fmt::Display,
     io::{self, Read, Write},
+    mem,
     net::{self, TcpListener, TcpStream, ToSocketAddrs},
     sync::{Arc, Mutex},
     thread::{self, JoinHandle},
@@ -204,6 +205,8 @@ fn run_listener(listener: TcpListener, stream: Arc<Mutex<Option<TcpStream>>>) {
     loop {
         match listener.accept() {
             Ok(conn) => {
+                info!(TAG, "New incoming connection from {}.", conn.1);
+
                 if let Err(e) = conn.0.set_read_timeout(Some(TCP_TIMEOUT)) {
                     critical!(TAG, "Failed set read timeout for TCP stream: {}", e);
                     critical!(TAG, "Exiting thread!");
@@ -271,7 +274,8 @@ impl SingleClientTcpListener {
         match self.stream.lock() {
             Ok(mut client) => {
                 if let Some(c) = client.as_ref() {
-                    c.shutdown(net::Shutdown::Both)?;
+                    // this is likely to fail, but if it doesn't we want to call it
+                    let _ = c.shutdown(net::Shutdown::Both);
                 }
 
                 *client = None;
@@ -296,20 +300,22 @@ impl Read for SingleClientTcpListener {
         match guard.as_ref().map(|mut g| g.read(buf)) {
             Some(Ok(0)) => {
                 info!(TAG, "Client disconnected.");
+                mem::drop(guard);
                 self.disconnect_current_client()?;
                 Ok(0)
             }
-
-            Some(Ok(n)) => Ok(n),
 
             Some(Err(e))
                 if e.kind() == io::ErrorKind::ConnectionReset
                     || e.kind() == io::ErrorKind::ConnectionAborted =>
             {
                 info!(TAG, "Client disconnected.");
+                mem::drop(guard);
                 self.disconnect_current_client()?;
                 Ok(0)
             }
+
+            Some(Ok(n)) => Ok(n),
 
             Some(Err(e))
                 if e.kind() == io::ErrorKind::WouldBlock
