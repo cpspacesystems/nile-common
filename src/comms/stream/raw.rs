@@ -607,8 +607,8 @@ pub struct DecHandle(u32);
 
 impl Display for DecHandle {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        // write!(f, "{:#08X}", self.0)
-        write!(f, "{}", self.0)
+        write!(f, "{:#08X}", self.0)
+        // write!(f, "{}", self.0)
     }
 }
 

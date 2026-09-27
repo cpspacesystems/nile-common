@@ -69,7 +69,7 @@ impl StreamServer {
         };
 
         self.send_object(object)?;
-        debug!(TAG, "Declared '{}' (Handle: {})", name, dec_handle);
+        info!(TAG, "Declared '{}' (Handle: {})", name, dec_handle);
         Ok(dec_handle)
     }
 
