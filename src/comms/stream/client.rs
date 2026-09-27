@@ -16,7 +16,7 @@ use std::{
     time::Duration,
 };
 
-const TAG: &'static str = "Client";
+const TAG: &'static str = "Stream Client";
 const TCP_TIMEOUT: Duration = Duration::from_millis(2);
 const DEFAULT_TRACK_SAMPLES: usize = 64;
 
