@@ -21,12 +21,9 @@ use std::{
     net::{TcpListener, TcpStream, ToSocketAddrs},
     sync::{Arc, Mutex},
     thread::{self, JoinHandle},
-    time::Duration,
 };
 
 const TAG: &'static str = "Command Server";
-
-const TCP_TIMEOUT: Duration = Duration::from_millis(2);
 
 /// A server for facilitating receiving and handling [`Command`].
 ///
@@ -199,18 +196,6 @@ fn run_listener(listener: TcpListener, stream: Arc<Mutex<Option<TcpStream>>>) {
     loop {
         match listener.accept() {
             Ok(conn) => {
-                if let Err(e) = conn.0.set_read_timeout(Some(TCP_TIMEOUT)) {
-                    critical!(TAG, "Failed set read timeout for TCP stream: {}", e);
-                    critical!(TAG, "Exiting thread!");
-                    return;
-                }
-
-                if let Err(e) = conn.0.set_write_timeout(Some(TCP_TIMEOUT)) {
-                    critical!(TAG, "Failed set read timeout for TCP stream: {}", e);
-                    critical!(TAG, "Exiting thread!");
-                    return;
-                }
-
                 let mut s = match stream.lock() {
                     Ok(s) => s,
                     Err(e) => {
