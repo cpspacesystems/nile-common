@@ -17,6 +17,7 @@ use std::{
 };
 
 const TAG: &'static str = "Stream Client";
+const TCP_CONNECT_TIMEOUT: Duration = Duration::from_millis(100);
 const TCP_TIMEOUT: Duration = Duration::from_millis(2);
 const DEFAULT_TRACK_SAMPLES: usize = 64;
 
@@ -38,7 +39,21 @@ impl StreamClient {
     where
         A: ToSocketAddrs,
     {
-        let stream = TcpStream::connect(addr)?;
+        let stream = match addr
+            .to_socket_addrs()?
+            .map(|a| TcpStream::connect_timeout(&a, TCP_CONNECT_TIMEOUT))
+            .find(Result::is_ok)
+        {
+            Some(conn) => conn?,
+            None => {
+                error!(TAG, "No addresses could be connected to!");
+                return Err(io::Error::new(
+                    io::ErrorKind::NetworkUnreachable,
+                    "No addresses could be connected to!",
+                ));
+            }
+        };
+
         let remote_tag = stream.peer_addr()?.to_string();
 
         info!(TAG, "Connected to {}", remote_tag);

@@ -21,6 +21,8 @@ use std::{
     time::Duration,
 };
 
+const TAG: &'static str = "Command Client";
+const TCP_CONNECT_TIMEOUT: Duration = Duration::from_millis(100);
 const TCP_TIMEOUT: Duration = Duration::from_millis(2);
 
 /// Client for sending [`Command`]s using a generic backing device.
@@ -54,9 +56,26 @@ impl CommandClient<TcpStream> {
     where
         A: ToSocketAddrs,
     {
-        let dev = TcpStream::connect(addr)?;
+        let dev = match addr
+            .to_socket_addrs()?
+            .map(|a| TcpStream::connect_timeout(&a, TCP_CONNECT_TIMEOUT))
+            .find(Result::is_ok)
+        {
+            Some(conn) => conn?,
+            None => {
+                error!(TAG, "No addresses could be connected to!");
+                return Err(io::Error::new(
+                    io::ErrorKind::NetworkUnreachable,
+                    "No addresses could be connected to!",
+                ));
+            }
+        };
+
         dev.set_read_timeout(Some(TCP_TIMEOUT))?;
         dev.set_write_timeout(Some(TCP_TIMEOUT))?;
+
+        info!(TAG, "Connected to {}.", dev.local_addr()?);
+
         Ok(Self::new(dev))
     }
 }
