@@ -30,6 +30,7 @@ const RECV_PERIOD: Duration = Duration::from_millis(20);
 /// [`Declaration`]: raw::Declaration
 /// [`Value`]: Value
 /// [`ValueUpdate`]: raw::ValueUpdate
+#[derive(Clone)]
 pub struct StreamServer {
     main_stream: raw::SyncStream<()>,
     senders: Arc<Mutex<Vec<mpsc::Sender<StreamObject<'static>>>>>,
