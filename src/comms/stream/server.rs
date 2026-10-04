@@ -293,13 +293,8 @@ where
             Ok(object) => match stream.send_object(&object) {
                 Ok(_) => (),
 
-                Err(StreamError::IOError(e)) => {
-                    if e.kind() == io::ErrorKind::BrokenPipe {
-                        info!(&tag, "Client disconnected, exiting handler thread ...");
-                        break;
-                    }
-
-                    critical!(&tag, "Failed to send object to client: {}", e);
+                Err(StreamError::IOError(e)) if e.kind() == io::ErrorKind::BrokenPipe => {
+                    info!(&tag, "Client disconnected, exiting handler thread ...");
                     break;
                 }
 
