@@ -74,7 +74,7 @@ impl CommandClient<TcpStream> {
         dev.set_read_timeout(Some(TCP_TIMEOUT))?;
         dev.set_write_timeout(Some(TCP_TIMEOUT))?;
 
-        info!(TAG, "Connected to {}.", dev.local_addr()?);
+        info!(TAG, "Connected to {}.", dev.peer_addr()?);
 
         Ok(Self::new(dev))
     }
