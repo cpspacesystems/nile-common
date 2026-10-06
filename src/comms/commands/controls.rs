@@ -31,13 +31,31 @@ pub enum Control {
     /// Close a particular valve.
     CloseValve(ValveHandle),
 
-    /// Begin a firing sequence with the given set of timings.
+    /// Begin a firing sequence with the given set of timings. Timing are layed out like this:
+    ///
+    /// ```custom
+    ///                                 Oxodizer Run Valve Open
+    ///                                                       |
+    ///                    Fuel Run Valve Open                |
+    ///                                      |                |
+    /// Ignition Time                        |                |
+    ///             | <----- -3000μs ------> | <-- 1500μs --> |
+    /// <--------------------------------------------------------------------------------------...->
+    /// ```
+    ///
+    /// In the timeline above we light our ignitor before opening any valves, and then open our
+    /// oxodizer run valve 1.5ms after we open our fuel run valve. The timings above can be though
+    /// of as being relative to opening the fuel run valve, so to ignite before opening that valve
+    /// we give a negative timing.
+    ///
+    /// The valves will close with the same timings they opened, so in this case the fuel run valve
+    /// will close 1.5ms before the oxodizer run does.
     Fire {
         /// Total burn time in microseconds. The effect of this quanity is unchanged by the given
         /// run valve offset.
         ///
-        /// The quantity is exactly the time between the ignitor being lit and the first run valve
-        /// being closed. Before the last run valve is closed the ignitor has its power cut.
+        /// The quantity is exactly the time between the last run valve being opened and the first
+        /// run valve being closed.
         burn_time_micros: u64,
 
         /// Time between the _last_ run valve opening and the ignitor being lit, i.e. ignition time
@@ -103,8 +121,16 @@ impl Command for Control {
             super::CommandId(2) => Ok(Control::CloseValve(parse_valve_handle(data.arg_data)?)),
 
             super::CommandId(3) => {
-                if data.arg_data.len() != size_of::<u64>() + 2 * size_of::<i64>() {
-                    return Err(super::CommandParseError::MalformedCommandData);
+                let expected_size = size_of::<u64>() + 2 * size_of::<i64>();
+
+                if data.arg_data.len() != expected_size {
+                    let msg = format!(
+                        "Expected {} bytes but got {}.",
+                        expected_size,
+                        data.arg_data.len()
+                    );
+
+                    return Err(super::CommandParseError::MalformedCommandData(msg));
                 }
 
                 let burn_time_bytes = *data.arg_data[0..size_of::<u64>()]
@@ -142,7 +168,8 @@ impl Command for Control {
 /// [`ValveHandle`]: ValveHandle
 fn parse_valve_handle(data: Vec<u8>) -> Result<ValveHandle, super::CommandParseError> {
     if data.len() != 2 {
-        return Err(super::CommandParseError::MalformedCommandData);
+        let msg = format!("Expected {} bytes but got {}.", 2, data.len());
+        return Err(super::CommandParseError::MalformedCommandData(msg));
     }
 
     let hndl = ValveHandle([data[0], data[1]]);
@@ -165,7 +192,8 @@ fn verify_valve_handle(hndl: &ValveHandle) -> Result<(), super::CommandParseErro
     ]
     .contains(hndl)
     {
-        return Err(super::CommandParseError::MalformedCommandData);
+        let msg = "Given valve handle is invalid.".to_string();
+        return Err(super::CommandParseError::MalformedCommandData(msg));
     }
 
     Ok(())

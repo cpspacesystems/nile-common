@@ -139,10 +139,19 @@ impl<T> From<Result<T, io::Error>> for CommandResponseKind {
     }
 }
 
+/// Errors to do with parsing commands.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum CommandParseError {
+    /// The [`CommandId`] of the [`Command`] was invalid.
+    ///
+    /// [`Command`]: Command
+    /// [`CommandId`]: CommandId
     UnrecognizedId(CommandId),
-    MalformedCommandData,
+
+    /// The command data of the [`Command`] was malformed in some way.
+    ///
+    /// [`Command`]: Command
+    MalformedCommandData(String),
 }
 
 impl Display for CommandParseError {
@@ -153,8 +162,8 @@ impl Display for CommandParseError {
                 "{} is not a valid ID for this instance of `Command`",
                 command_id.0
             ),
-            CommandParseError::MalformedCommandData => {
-                write!(f, "Binary blob for command data was malformed")
+            CommandParseError::MalformedCommandData(s) => {
+                write!(f, "Binary blob for command data was malformed: {}", s)
             }
         }
     }
@@ -305,7 +314,11 @@ impl Serialize for CommandParseError {
                 buf
             }
 
-            CommandParseError::MalformedCommandData => vec![b'm'],
+            CommandParseError::MalformedCommandData(s) => {
+                let mut buf = vec![b'm'];
+                buf.append(&mut s.serialize());
+                buf
+            }
         }
     }
 }
@@ -315,7 +328,10 @@ impl Deserialize for CommandParseError {
         match buf.look(1) {
             None => Err(SerialError::UnexpectedEnd),
             Some(tag) => match tag[0] {
-                b'm' => Ok(CommandParseError::MalformedCommandData),
+                b'm' => {
+                    let s = String::deserialize(buf)?;
+                    Ok(CommandParseError::MalformedCommandData(s))
+                }
 
                 b'u' => {
                     let be_bytes = match buf.look(size_of::<u32>()) {
