@@ -969,11 +969,6 @@ pub enum StreamError {
     /// Premature end to data, can likely retry once we get more.
     UnexpectedEnd,
 
-    /// To many pending acknowledgements for top level objects, this error is recoverable if we keep
-    /// polling for objects and retrying, since all we need is to wait for acknowledgement of those
-    /// earlier stream objects.
-    ReachedMaxPending,
-
     RemapError(RemapError),
 
     IOError(io::Error),
@@ -998,11 +993,6 @@ impl Display for StreamError {
             StreamError::UnexpectedEnd => write!(
                 f,
                 "Buffer came to an unexpected end while data was still needed"
-            ),
-
-            StreamError::ReachedMaxPending => write!(
-                f,
-                "Maximum number of pending stream objects reached, should wait for acknowledgements"
             ),
 
             StreamError::RemapError(remap_error) => write!(f, "Remap Error: {remap_error}"),
