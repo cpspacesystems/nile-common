@@ -127,6 +127,13 @@ impl MapKey for String {
     }
 }
 
+impl MapKey for &str {
+    #[inline]
+    fn hash_bytes(&self) -> &[u8] {
+        self.as_bytes()
+    }
+}
+
 /// Errors which may occur in a [`Remap`].
 ///
 /// [`Remap`]: Remap
