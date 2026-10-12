@@ -1,7 +1,7 @@
 //! For keeping records on [`Value`]s over [`Stream`]s.
 //!
 //! [`Value`]: Value
-//! [`Stream`]: crate::stream::raw::Stream
+//! [`Stream`]: crate::comms::stream::raw::Stream
 
 use crate::{
     comms::stream::raw::{DecHandle, Value, ValueUpdate},

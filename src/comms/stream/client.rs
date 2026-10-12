@@ -1,7 +1,7 @@
 //! Client for connecting to [`StreamServer`]s, which does not support sending objects over stream
 //! and can only receive.
 //!
-//! [`StreamServer`]: crate::stream::server::StreamServer
+//! [`StreamServer`]: crate::comms::stream::server::StreamServer
 
 use crate::{
     comms::stream::raw::{Dec, DecHandle, Stream, StreamError, StreamEvent, StreamObject},
@@ -27,7 +27,7 @@ const DEFAULT_TRACK_SAMPLES: usize = 64;
 ///
 /// [`Stream`]: Stream
 /// [`TcpStream`]: TcpStream
-/// [`StreamServer`]: crate::stream::server::StreamServer
+/// [`StreamServer`]: crate::comms::stream::server::StreamServer
 pub struct StreamClient<const N: usize = DEFAULT_TRACK_SAMPLES> {
     conn: Stream<RWTrack<N, TcpStream>>,
     remote_tag: String,

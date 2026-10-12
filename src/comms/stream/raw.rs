@@ -78,8 +78,8 @@ pub enum StreamEvent<'m> {
     /// trigger for a more even and peer-to-peer style setup.
     ///
     /// [`MonoTime::now`]: MonoTime::now
-    /// [`server::StreamServer`]: crate::stream::server::StreamServer
-    /// [`client::StreamClient`]: crate::stream::client::StreamClient
+    /// [`server::StreamServer`]: crate::comms::stream::server::StreamServer
+    /// [`client::StreamClient`]: crate::comms::stream::client::StreamClient
     Ping(MonoTime),
 }
 
@@ -526,10 +526,23 @@ pub enum Dec {
     U32,
     U64,
 
+    /// An enumeration of values with names and no extra data, analagous to a C enum or Rust enum
+    /// with `#[repr(i32)]` on it. The [`String`]s represent the names of the values and `i32`s are
+    /// IDs of those values.
+    ///
+    /// [`String`]: String
     Enumeration(HashMap<i32, String>),
+
+    /// A record type, which is like a structure with fields which have their own types.
     Record(Vec<(String, Dec)>),
+
+    /// An algebreic data type, which is a set of names values only _one_ of which may be selected
+    /// at a time. This is like a tagged union, "Rust enum", or enum with data.
     ADT(HashMap<i32, (String, Dec)>),
 
+    /// A loose group of values which update together. This is similar to a record but differs in
+    /// enterpretation, because while a record represents one value with components, a group is many
+    /// individual values which are "clumped together" rather than "composed".
     Group(Vec<(String, Dec)>),
 }
 

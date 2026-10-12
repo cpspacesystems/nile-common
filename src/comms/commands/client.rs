@@ -51,7 +51,7 @@ impl<T> CommandClient<T> {
 impl CommandClient<TcpStream> {
     /// Connect to a [`CommandServer`] at the given address.
     ///
-    /// [`CommandServer`]: crate::command::server::CommandServer
+    /// [`CommandServer`]: crate::comms::commands::server::CommandServer
     pub fn connect<A>(addr: A) -> io::Result<Self>
     where
         A: ToSocketAddrs,
