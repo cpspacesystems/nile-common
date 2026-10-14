@@ -1,9 +1,65 @@
 //! NILE standard logging, with [`Serialize`] and [`Deserialize`] instances for transmition over
 //! [`Stream`]s.
 //!
+//! To use this logging system you will need to set a logging target using
+//! [`log::set_global_target`]. [`Target`]s may be implemented on whatever you like, and may be
+//! freely composed together to log to multiple [`Target`]s at once. A setup might look like this:
+//!
+//! ```
+//! use nile_common::log;
+//!
+//! // Tag for log messages later.
+//! const TAG: &'static str = "Log Setup";
+//!
+//! // Log target to the file 'log.log'.
+//! static FILE_TARGET: log::FileTarget<&str> = log::FileTarget::new(|| "log.log");
+//!
+//! // Log to the terminal, but filter out debug level logs.
+//! static TERM_TARGET: log::TargetFilter<log::TerminalTarget> =
+//!     log::TargetFilter::new(log::Severity::Debug, log::TerminalTarget);
+//!
+//! // Compose those targets together.
+//! static TARGET: log::CompoundTarget<'_> = log::compile(
+//!     &FILE_TARGET as &dyn log::Target,
+//!     &TERM_TARGET as &dyn log::Target,
+//! );
+//!
+//! // Set our target.
+//! log::set_global_target(&TARGET);
+//!
+//! // Logging macros support the typical rust formatting:
+//! nile_common::info!(TAG, "Done setting up log target!");
+//! nile_common::error!(TAG, "Something went wrong: {}!", 12);
+//!
+//! #[derive(Debug)]
+//! struct MyStruct {
+//!     x: i32
+//! }
+//!
+//! nile_common::critical!(TAG, "We need to exit: {:?}!", MyStruct { x: 3 });
+//! ```
+//!
+//! The set target can be gotten using [`log::target`], which is especially useful if you're
+//! mirroring logs off of another device using a [`Stream`]:
+//!
+//! ```no_run
+//! let mut client = StreamClient::connect("0.0.0.0:1234").unwrap();
+//!
+//! match client.next_event() {
+//!     Ok(Some(StreamEvent::MessageLogged(msg))) => {
+//!         let _ = log::target().log(&msg);
+//!     }
+//!
+//!     _ => (),
+//! }
+//! ```
+//!
 //! [`Stream`]: crate::comms::stream::raw::Stream
 //! [`Serialize`]: Serialize
 //! [`Deserialize`]: Deserialize
+//! [`log::set_global_target`]: set_global_target
+//! [`log::target`]: target
+//! [`Target`]: Target
 
 use crate::{
     comms::serial::{Deserialize, SerialError, Serialize},

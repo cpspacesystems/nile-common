@@ -1,5 +1,5 @@
 //! Client side command functionality, responsible for sending [`Command`]s and retreiving
-//! [`CommandResponse`]s from the server.
+//! [`CommandResponse`]s from the server (usually NILE Stand).
 //!
 //! [`Command`]: Command
 //! [`CommandResponse`]: CommandResponse
@@ -25,9 +25,11 @@ const TAG: &'static str = "Command Client";
 const TCP_CONNECT_TIMEOUT: Duration = Duration::from_millis(100);
 const TCP_TIMEOUT: Duration = Duration::from_millis(2);
 
-/// Client for sending [`Command`]s using a generic backing device.
+/// Client for sending [`Command`]s using a generic backing device. For the most normal use case use
+/// [`CommandClient::connect`] to connect over TCP.
 ///
 /// [`Command`]: Command
+/// [`CommandClient::connect`]: CommandClient::connect
 pub struct CommandClient<T> {
     dev: T,
     buf: BufferQueue<u8>,

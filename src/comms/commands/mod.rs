@@ -1,4 +1,7 @@
-//! For sending commands between devices, one way for commands and the other for responses.
+//! For sending commands between devices, one way for commands and the other way for responses. If
+//! you're looking to control the NILE Stand see [`CommandClient`].
+//!
+//! [`CommandClient`]: crate::comms::commands::client::CommandClient
 
 use crate::{
     buffer_queue::BufferQueue,
