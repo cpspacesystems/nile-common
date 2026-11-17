@@ -366,9 +366,20 @@ where
     /// [`StreamObject`]: StreamObject
     pub(crate) fn send_object(&mut self, object: &StreamObject) -> Result<(), StreamError> {
         let buf = object.serialize();
-        self.stream.write_all(&buf)?;
-        self.stream.flush()?;
-        Ok(())
+
+        match self
+            .stream
+            .write_all(&buf)
+            .and_then(|_| self.stream.flush())
+        {
+            Err(e) if e.kind() == io::ErrorKind::WouldBlock => {
+                warning!(TAG, "Sending stream object would block!");
+                Ok(())
+            }
+
+            Err(e) => Err(e.into()),
+            Ok(x) => Ok(x),
+        }
     }
 }
 
