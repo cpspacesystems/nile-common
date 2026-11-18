@@ -60,6 +60,7 @@ impl StreamClient {
 
         stream.set_read_timeout(Some(TCP_TIMEOUT))?;
         stream.set_write_timeout(Some(TCP_TIMEOUT))?;
+        stream.set_nonblocking(true)?;
 
         Ok(StreamClient {
             conn: Stream::new(RWTrack::new(stream)),

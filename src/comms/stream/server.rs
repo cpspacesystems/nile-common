@@ -6,7 +6,7 @@ use crate::{
     log, time,
 };
 use std::{
-    io::{self, Read, Write},
+    io,
     net::{TcpListener, TcpStream, ToSocketAddrs},
     sync::{Arc, Mutex, RwLock, mpsc},
     thread,
@@ -273,10 +273,11 @@ fn spawn_handler(
 ///
 /// [`StreamObject`]: StreamObject
 /// [`mpsc::Receiver`]: mpsc::Receiver
-fn handle_stream_client<T>(rx: mpsc::Receiver<StreamObject>, mut stream: Stream<T>, tag: String)
-where
-    T: Write + Read,
-{
+fn handle_stream_client(
+    rx: mpsc::Receiver<StreamObject>,
+    mut stream: Stream<TcpStream>,
+    tag: String,
+) {
     info!(&tag, "Connected to client {}", tag);
 
     let mut last_recv = match time::MonoTime::now() {
@@ -295,6 +296,31 @@ where
 
                 Err(StreamError::IOError(e)) if e.kind() == io::ErrorKind::BrokenPipe => {
                     info!(&tag, "Client disconnected, exiting handler thread ...");
+                    break;
+                }
+
+                Err(StreamError::IOError(e))
+                    if e.kind() == io::ErrorKind::WouldBlock
+                        || e.kind() == io::ErrorKind::ResourceBusy =>
+                {
+                    warning!(TAG, "Failed to send stream object: {}", e);
+                    warning!(
+                        TAG,
+                        "The likely cause of this is a timeout being triggered."
+                    );
+                    warning!(TAG, "Retrying...");
+
+                    for i in 1..=10 {
+                        warning!(TAG, "Retry {}...", i);
+
+                        if let Ok(_) = stream.send_object(&object) {
+                            warning!(TAG, "Succeded!");
+                            continue;
+                        }
+                    }
+
+                    warning!(TAG, "Giving up! Escalating to an error!");
+                    critical!(TAG, "Could not send object to client: {}", e);
                     break;
                 }
 
@@ -351,7 +377,7 @@ where
             last_recv = match time::MonoTime::now() {
                 Err(e) => {
                     critical!(&tag, "Could not get time: {}! Exiting ...", e);
-                    return;
+                    break;
                 }
 
                 Ok(t) => t,
@@ -360,4 +386,8 @@ where
     }
 
     info!(&tag, "Closing connection for client and exiting thread");
+
+    if let Err(e) = stream.stream.shutdown(std::net::Shutdown::Both) {
+        error!(TAG, "Failed to shut down TCP stream: {}", e);
+    }
 }
