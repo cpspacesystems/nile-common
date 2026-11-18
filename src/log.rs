@@ -43,6 +43,14 @@
 //! mirroring logs off of another device using a [`Stream`]:
 //!
 //! ```no_run
+//! use nile_common::{
+//!     comms::stream::{
+//!         client::StreamClient,
+//!         raw::StreamEvent
+//!     },
+//!     log
+//! };
+//!
 //! let mut client = StreamClient::connect("0.0.0.0:1234").unwrap();
 //!
 //! match client.next_event() {
