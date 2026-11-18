@@ -6,7 +6,7 @@ use crate::{
     log, time,
 };
 use std::{
-    io::{self, Read, Write},
+    io,
     net::{TcpListener, TcpStream, ToSocketAddrs},
     sync::{Arc, Mutex, RwLock, mpsc},
     thread,
@@ -273,10 +273,11 @@ fn spawn_handler(
 ///
 /// [`StreamObject`]: StreamObject
 /// [`mpsc::Receiver`]: mpsc::Receiver
-fn handle_stream_client<T>(rx: mpsc::Receiver<StreamObject>, mut stream: Stream<T>, tag: String)
-where
-    T: Write + Read,
-{
+fn handle_stream_client(
+    rx: mpsc::Receiver<StreamObject>,
+    mut stream: Stream<TcpStream>,
+    tag: String,
+) {
     info!(&tag, "Connected to client {}", tag);
 
     let mut last_recv = match time::MonoTime::now() {
@@ -385,4 +386,8 @@ where
     }
 
     info!(&tag, "Closing connection for client and exiting thread");
+
+    if let Err(e) = stream.stream.shutdown(std::net::Shutdown::Both) {
+        error!(TAG, "Failed to shut down TCP stream: {}", e);
+    }
 }

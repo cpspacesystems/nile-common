@@ -29,7 +29,7 @@ const TAG: &'static str = "Stream Raw";
 pub struct Stream<T> {
     dec_map: DecMap,
     buffer: BufferQueue<u8>,
-    stream: T,
+    pub(crate) stream: T,
 }
 
 /// [`Stream`] wrapped in sync structures.
