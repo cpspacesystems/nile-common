@@ -298,6 +298,31 @@ where
                     break;
                 }
 
+                Err(StreamError::IOError(e))
+                    if e.kind() == io::ErrorKind::WouldBlock
+                        || e.kind() == io::ErrorKind::ResourceBusy =>
+                {
+                    warning!(TAG, "Failed to send stream object: {}", e);
+                    warning!(
+                        TAG,
+                        "The likely cause of this is a timeout being triggered."
+                    );
+                    warning!(TAG, "Retrying...");
+
+                    for i in 1..=10 {
+                        warning!(TAG, "Retry {}...", i);
+
+                        if let Ok(_) = stream.send_object(&object) {
+                            warning!(TAG, "Succeded!");
+                            continue;
+                        }
+                    }
+
+                    warning!(TAG, "Giving up! Escalating to an error!");
+                    critical!(TAG, "Could not send object to client: {}", e);
+                    break;
+                }
+
                 Err(e) => {
                     critical!(&tag, "Failed to send object to client: {}", e);
                     break;
