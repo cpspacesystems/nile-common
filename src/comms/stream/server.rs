@@ -377,7 +377,7 @@ fn handle_stream_client(
             last_recv = match time::MonoTime::now() {
                 Err(e) => {
                     critical!(&tag, "Could not get time: {}! Exiting ...", e);
-                    return;
+                    break;
                 }
 
                 Ok(t) => t,
