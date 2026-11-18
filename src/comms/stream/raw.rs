@@ -367,19 +367,40 @@ where
     pub(crate) fn send_object(&mut self, object: &StreamObject) -> Result<(), StreamError> {
         let buf = object.serialize();
 
-        match self
-            .stream
-            .write_all(&buf)
-            .and_then(|_| self.stream.flush())
-        {
-            Err(e) if e.kind() == io::ErrorKind::WouldBlock => {
-                warning!(TAG, "Sending stream object would block!");
-                Ok(())
+        match self.send_object_raw(&buf) {
+            Err(e)
+                if e.kind() == io::ErrorKind::WouldBlock
+                    || e.kind() == io::ErrorKind::ResourceBusy =>
+            {
+                warning!(TAG, "Failed to send stream object: {}", e);
+                warning!(
+                    TAG,
+                    "The likely cause of this is a timeout being triggered."
+                );
+                warning!(TAG, "Retrying...");
+
+                for i in 1..=10 {
+                    warning!(TAG, "Retry {}...", i);
+
+                    if let Ok(_) = self.send_object_raw(&buf) {
+                        warning!(TAG, "Succeded!");
+                        return Ok(());
+                    }
+                }
+
+                warning!(TAG, "Giving up! Escalating to an error!");
+                Err(e.into())
             }
 
             Err(e) => Err(e.into()),
             Ok(x) => Ok(x),
         }
+    }
+
+    fn send_object_raw(&mut self, buf: &[u8]) -> io::Result<()> {
+        self.stream.write_all(buf)?;
+        self.stream.flush()?;
+        Ok(())
     }
 }
 
